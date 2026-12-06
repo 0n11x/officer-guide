@@ -1,17 +1,29 @@
-const CACHE_NAME = 'officer-guide-auto';
+const CACHE_NAME = 'officer-guide-offline-v2';
 const ASSETS = [
   './',
   './index.html',
   './maritime-data.js',
   './calculators.js',
   './checklist.js',
+  './bonded-history.js',
   './manifest.json',
   './icon.png'
 ];
 
+// Cache each asset individually so one missing file never breaks offline mode
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS))
+    caches.open(CACHE_NAME).then(cache => {
+      return Promise.allSettled(
+        ASSETS.map(url =>
+          fetch(url, { cache: 'reload' })
+            .then(res => {
+              if (res.ok) return cache.put(url, res);
+            })
+            .catch(() => {})
+        )
+      );
+    })
   );
   self.skipWaiting();
 });
@@ -25,16 +37,24 @@ self.addEventListener('activate', event => {
   self.clients.claim();
 });
 
-// Network-First: Always fetch latest updates from GitHub when online, fallback to cache offline
+// Network-First when online, instant Offline Cache fallback (ignoring URL params) when at sea
 self.addEventListener('fetch', event => {
+  if (event.request.method !== 'GET') return;
+
   event.respondWith(
     fetch(event.request)
       .then(networkResponse => {
-        const responseClone = networkResponse.clone();
-        caches.open(CACHE_NAME).then(cache => cache.put(event.request, responseClone));
+        if (networkResponse && networkResponse.ok) {
+          const clone = networkResponse.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
+        }
         return networkResponse;
       })
-      .catch(() => caches.match(event.request).then(res => res || caches.match('./index.html')))
+      .catch(() =>
+        caches.match(event.request, { ignoreSearch: true }).then(cached => {
+          return cached || caches.match('./index.html', { ignoreSearch: true });
+        })
+      )
   );
 });
 
