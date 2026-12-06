@@ -1,27 +1,12 @@
-const CACHE_NAME = 'officer-guide-v2';
+const CACHE_NAME = 'officer-guide-auto';
 const ASSETS = [
   './',
   './index.html',
   './maritime-data.js',
   './calculators.js',
+  './checklist.js',
   './manifest.json',
   './icon.png'
-];
-
-self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)));
-});
-
-self.addEventListener('fetch', (e) => {
-  e.respondWith(
-    caches.match(e.request).then((res) => res || fetch(e.request))
-  );
-});
-const CACHE_NAME = 'seafarer-log-v46';
-const ASSETS = [
-  './',
-  './index.html',
-  './sw.js'
 ];
 
 self.addEventListener('install', event => {
@@ -40,11 +25,16 @@ self.addEventListener('activate', event => {
   self.clients.claim();
 });
 
+// Network-First: Always fetch latest updates from GitHub when online, fallback to cache offline
 self.addEventListener('fetch', event => {
   event.respondWith(
-    caches.match(event.request).then(cachedResponse => {
-      return cachedResponse || fetch(event.request).catch(() => caches.match('./index.html'));
-    })
+    fetch(event.request)
+      .then(networkResponse => {
+        const responseClone = networkResponse.clone();
+        caches.open(CACHE_NAME).then(cache => cache.put(event.request, responseClone));
+        return networkResponse;
+      })
+      .catch(() => caches.match(event.request).then(res => res || caches.match('./index.html')))
   );
 });
 
@@ -55,8 +45,7 @@ self.addEventListener('message', event => {
       body: event.data.body,
       tag: 'officer-guide-bell',
       renotify: true,
-      requireInteraction: true,
-      vibrate:
+      requireInteraction: true
     });
   }
 });

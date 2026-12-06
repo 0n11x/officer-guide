@@ -723,51 +723,67 @@
       renderTasks();
     }
 
-    function addTask() {
-      const cat = document.getElementById('catInput').value;
-      const text = document.getElementById('taskInput').value.trim();
-      const subTasks = document.getElementById('subTasksInput').value.trim();
-      const timeStr = document.getElementById('dateInput').value;
-      const repeat = document.getElementById('repeatInput').value;
+function pushChecklistToCalendar(scope) {
+  const item = checklistStore[activeChecklistKey];
+  if (!item) return;
 
-      if (!text || !timeStr) return alert("Enter both a log title and a date/time.");
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const todayDate = now.getDate();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
 
-      const baseDate = new Date(timeStr);
-      const seriesId = repeat === 'none' ? null : Date.now();
-      const count = repeat === 'daily' ? 60 : repeat === 'weekly' ? 26 : repeat === 'monthly' ? 12 : 1;
-
-      const toLocalISO = (d) => {
-        const pad = n => String(n).padStart(2, '0');
-        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-      };
-
-      for (let i = 0; i < count; i++) {
-        const d = new Date(baseDate.getTime());
-        if (repeat === 'daily') d.setDate(baseDate.getDate() + i);
-        if (repeat === 'weekly') d.setDate(baseDate.getDate() + i * 7);
-        if (repeat === 'monthly') d.setMonth(baseDate.getMonth() + i);
-
-        tasks.push({
-          id: Date.now() + i,
-          seriesId,
-          repeat,
-          cat,
-          text,
-          comment: subTasks,
-          time: toLocalISO(d),
-          done: false,
-          notified: false,
-          overdueNotified: false
-        });
-      }
-
-      tasks.sort((a, b) => new Date(a.time) - new Date(b.time));
-      document.getElementById('taskInput').value = '';
-      document.getElementById('subTasksInput').value = '';
-      document.getElementById('dateInput').value = '';
-      document.getElementById('repeatInput').value = 'none';
-      saveTasks();
+  let targetDates = [];
+  if (scope === 'today') {
+    targetDates.push(new Date(year, month, todayDate));
+  } else if (scope === 'month') {
+    for (let d = todayDate; d <= daysInMonth; d++) {
+      targetDates.push(new Date(year, month, d));
     }
+  } else if (scope === 'weekly_month') {
+    for (let d = todayDate; d <= daysInMonth; d += 7) {
+      targetDates.push(new Date(year, month, d));
+    }
+  }
+
+  const subTasksText = item.tasks.map(t => `${t.done ? '✓' : '•'} ${t.text}`).join('\n');
+  const seriesId = targetDates.length > 1 ? Date.now() : null;
+  const repeatLabel = scope === 'month' ? 'daily' : scope === 'weekly_month' ? 'weekly' : 'none';
+
+  const pad = n => String(n).padStart(2, '0');
+  const newEntries = targetDates.map((dt, idx) => ({
+    id: Date.now() + idx,
+    seriesId: seriesId,
+    repeat: repeatLabel,
+    cat: 'cat-maint',
+    text: item.headerTitle,
+    comment: subTasksText,
+    time: `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T08:00`,
+    done: false,
+    notified: false,
+    overdueNotified: false
+  }));
+
+  // Push directly into your app's `tasks` array and save
+  if (typeof tasks !== 'undefined' && Array.isArray(tasks)) {
+    tasks.push(...newEntries);
+    tasks.sort((a, b) => new Date(a.time) - new Date(b.time));
+    if (typeof saveTasks === 'function') saveTasks();
+  }
+
+  // Close Checklist, restore app UI, and switch to Month Calendar view
+  closeChecklistView();
+
+  if (typeof switchTab === 'function') {
+    switchTab('cal');
+  } else {
+    const calBtn = document.getElementById('btnCal');
+    if (calBtn) calBtn.click();
+  }
+
+  alert(`Added "${item.headerTitle}" to Calendar (${targetDates.length} day${targetDates.length > 1 ? 's' : ''}).`);
+}
+
 
 
     function markTaskDone(id) {
@@ -1612,10 +1628,28 @@
       }
     }
 
-    // Re-acquire screen wake lock automatically when returning to the app if bell is armed
+    // --- SILENT BACKGROUND KEEP-ALIVE AUDIO ---
+    let keepAliveAudio = null;
+
+    function manageKeepAliveAudio(enable) {
+      if (enable) {
+        if (!keepAliveAudio) {
+          keepAliveAudio = new Audio("data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA");
+          keepAliveAudio.loop = true;
+          keepAliveAudio.volume = 0.01;
+        }
+        keepAliveAudio.play().catch(e => console.log("Keep-alive audio waiting for user tap:", e));
+      } else if (keepAliveAudio) {
+        keepAliveAudio.pause();
+        keepAliveAudio.currentTime = 0;
+      }
+    }
+
+    // Re-acquire wake lock & background audio automatically when returning to the app if bell is armed
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && bellConfig.mode !== 'off') {
         manageWakeLock(true);
+        manageKeepAliveAudio(true);
       }
     });
 
@@ -1639,6 +1673,8 @@
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         const ctx = new AudioCtx();
+        if (ctx.state === 'suspended') ctx.resume();
+
         [880, 1108.73, 1318.51].forEach((freq, idx) => {
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
@@ -1674,6 +1710,7 @@
         btn.style.color = '#94a3b8';
         status.textContent = 'Bell: OFF';
         manageWakeLock(false);
+        manageKeepAliveAudio(false);
       } else {
         btn.textContent = '🔔';
         btn.style.background = '#0d9488';
@@ -1681,6 +1718,7 @@
         btn.style.color = '#fff';
         status.textContent = `Active: ${bellConfig.label}`;
         manageWakeLock(true);
+        manageKeepAliveAudio(true);
       }
     }
 
@@ -1768,7 +1806,7 @@
       }
     }
 
-    // Check every second for active Bell Timer triggers (runs continuously until turned OFF)
+    // Check every second for active Bell Timer triggers (resilient to background throttling)
     setInterval(() => {
       if (bellConfig.mode === 'off') return;
       const now = new Date();
@@ -1784,7 +1822,7 @@
         const min = now.getMinutes();
         const sec = now.getSeconds();
         const key = `${now.toDateString()}_${hr}`;
-        if (min === 0 && sec === 0 && bellConfig.lastTriggeredKey !== key) {
+        if (min === 0 && sec < 15 && bellConfig.lastTriggeredKey !== key) {
           bellConfig.lastTriggeredKey = key;
           saveBellConfig();
           const timeLabel = `${String(hr).padStart(2, '0')}00`;
@@ -1793,7 +1831,7 @@
       } else if (bellConfig.mode === 'exact') {
         const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
         const key = `${now.toDateString()}_${hhmm}`;
-        if (hhmm === bellConfig.exactTime && now.getSeconds() === 0 && bellConfig.lastTriggeredKey !== key) {
+        if (hhmm === bellConfig.exactTime && now.getSeconds() < 15 && bellConfig.lastTriggeredKey !== key) {
           bellConfig.lastTriggeredKey = key;
           saveBellConfig();
           triggerBellAlert(`Scheduled Time Reached (${hhmm})!`);
@@ -1803,6 +1841,7 @@
 
     // Restore armed bell state on app reload
     updateHeaderBellUI();
+
 
 
 
@@ -2428,5 +2467,7 @@
 
     renderTasks();
   </script>
+  <script src="./checklist.js"></script>
 </body>
 </html>
+
