@@ -1,4 +1,4 @@
-const CACHE_NAME = 'officer-guide-offline-v2';
+const CACHE_NAME = 'officer-guide-offline-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -6,8 +6,20 @@ const ASSETS = [
   './calculators.js',
   './checklist.js',
   './bonded-history.js',
+  './books.js',
+  './pdf.min.js',
   './manifest.json',
-  './icon.png'
+  './icon.png',
+  './Reference books/1. STCW 2010 - Regulations.pdf',
+  './Reference books/2. solas 2009.pdf',
+  './Reference books/3. ISM-Code-2018.pdf',
+  './Reference books/4. MARPOL.pdf',
+  './Reference books/5 Load Lone Convention.pdf',
+  './Reference books/6. IMSBC-Code.pdf',
+  './Reference books/7. LSA-Code-2017.pdf',
+  './Reference books/8.1 IAMSAR Manual Volume 1, Organisation.pdf',
+  './Reference books/8.2 IAMSAR Manual Volume 2, Mission Co-o.pdf',
+  './Reference books/COLREG-Consolidated-2018.pdf'
 ];
 
 // Cache each asset individually so one missing file never breaks offline mode
@@ -15,13 +27,14 @@ self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(cache => {
       return Promise.allSettled(
-        ASSETS.map(url =>
-          fetch(url, { cache: 'reload' })
+        ASSETS.map(url => {
+          const encodedUrl = encodeURI(url);
+          return fetch(encodedUrl, { cache: 'reload' })
             .then(res => {
-              if (res.ok) return cache.put(url, res);
+              if (res.ok) return cache.put(encodedUrl, res);
             })
-            .catch(() => {})
-        )
+            .catch(() => {});
+        })
       );
     })
   );

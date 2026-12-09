@@ -366,9 +366,12 @@
     </div>
 
     <div class="card" id="resizeResultCard" style="display:none;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px;">
         <label id="batchSummaryInfo" style="color:#4ade80; margin:0;"></label>
-        <button onclick="downloadAllResized()" style="width:auto; background:#0d9488; padding:6px 12px; font-size:0.8rem; margin:0;">📦 Download ZIP</button>
+        <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
+          <button onclick="downloadAllResized()" style="width:auto; background:#0d9488; padding:6px 12px; font-size:0.8rem; margin:0;">📦 Download ZIP</button>
+          <button onclick="shareAllResized()" style="width:auto; background:#2563eb; padding:6px 12px; font-size:0.8rem; margin:0;">📤 Share</button>
+        </div>
       </div>
       <div id="batchResultsList"></div>
     </div>
@@ -1452,8 +1455,9 @@ function pushChecklistToCalendar(scope) {
       return (crc ^ -1) >>> 0;
     }
 
-    async function downloadAllResized() {
-      if (!resizedBatchFiles.length) return;
+    let cachedResizedZipFile = null;
+
+    async function buildResizedZipFile() {
       const encoder = new TextEncoder();
       const fileEntries = [];
       let offset = 0;
@@ -1463,56 +1467,53 @@ function pushChecklistToCalendar(scope) {
         const nameBytes = encoder.encode(item.name);
         const crc = crc32(data);
 
-        // Local File Header (30 bytes + filename)
         const localHeader = new Uint8Array(30 + nameBytes.length);
         const view = new DataView(localHeader.buffer);
-        view.setUint32(0, 0x04034b50, true); // Local file signature
-        view.setUint16(4, 20, true);         // Version needed
-        view.setUint16(6, 0, true);          // Flags
-        view.setUint16(8, 0, true);          // Compression (0 = Store, JPEGs are already compressed)
-        view.setUint16(10, 0, true);         // Mod time
-        view.setUint16(12, 0x21, true);      // Mod date
-        view.setUint32(14, crc, true);       // CRC-32
-        view.setUint32(18, data.length, true); // Compressed size
-        view.setUint32(22, data.length, true); // Uncompressed size
-        view.setUint16(26, nameBytes.length, true); // Filename length
-        view.setUint16(28, 0, true);         // Extra field length
+        view.setUint32(0, 0x04034b50, true);
+        view.setUint16(4, 20, true);
+        view.setUint16(6, 0, true);
+        view.setUint16(8, 0, true);
+        view.setUint16(10, 0, true);
+        view.setUint16(12, 0x21, true);
+        view.setUint32(14, crc, true);
+        view.setUint32(18, data.length, true);
+        view.setUint32(22, data.length, true);
+        view.setUint16(26, nameBytes.length, true);
+        view.setUint16(28, 0, true);
         localHeader.set(nameBytes, 30);
 
         fileEntries.push({ nameBytes, crc, size: data.length, offset, localHeader, data });
         offset += localHeader.length + data.length;
       }
 
-      // Central Directory
       const centralChunks = [];
       let centralSize = 0;
       for (const f of fileEntries) {
         const cd = new Uint8Array(46 + f.nameBytes.length);
         const view = new DataView(cd.buffer);
-        view.setUint32(0, 0x02014b50, true); // Central directory signature
-        view.setUint16(4, 20, true);         // Version made by
-        view.setUint16(6, 20, true);         // Version needed
-        view.setUint16(8, 0, true);          // Flags
-        view.setUint16(10, 0, true);         // Compression
-        view.setUint16(12, 0, true);         // Time
-        view.setUint16(14, 0x21, true);      // Date
-        view.setUint32(16, f.crc, true);     // CRC-32
-        view.setUint32(20, f.size, true);    // Compressed size
-        view.setUint32(24, f.size, true);    // Uncompressed size
+        view.setUint32(0, 0x02014b50, true);
+        view.setUint16(4, 20, true);
+        view.setUint16(6, 20, true);
+        view.setUint16(8, 0, true);
+        view.setUint16(10, 0, true);
+        view.setUint16(12, 0, true);
+        view.setUint16(14, 0x21, true);
+        view.setUint32(16, f.crc, true);
+        view.setUint32(20, f.size, true);
+        view.setUint32(24, f.size, true);
         view.setUint16(28, f.nameBytes.length, true);
         view.setUint16(30, 0, true);
         view.setUint16(32, 0, true);
         view.setUint16(34, 0, true);
         view.setUint16(36, 0, true);
         view.setUint32(38, 0, true);
-        view.setUint32(42, f.offset, true);  // Relative offset of local header
+        view.setUint32(42, f.offset, true);
         cd.set(f.nameBytes, 46);
 
         centralChunks.push(cd);
         centralSize += cd.length;
       }
 
-      // End of Central Directory Record (22 bytes)
       const eocd = new Uint8Array(22);
       const eocdView = new DataView(eocd.buffer);
       eocdView.setUint32(0, 0x06054b50, true);
@@ -1524,21 +1525,56 @@ function pushChecklistToCalendar(scope) {
       eocdView.setUint32(16, offset, true);
       eocdView.setUint16(20, 0, true);
 
-      // Combine everything into a single ZIP Blob
       const parts = [];
       for (const f of fileEntries) {
         parts.push(f.localHeader, f.data);
       }
       parts.push(...centralChunks, eocd);
 
+      const zipName = `seafarer_resized_${new Date().toISOString().slice(0, 10)}.zip`;
       const zipBlob = new Blob(parts, { type: 'application/zip' });
+      cachedResizedZipFile = new File([zipBlob], zipName, { type: 'application/zip' });
+      return { zipBlob, zipName, zipFile: cachedResizedZipFile };
+    }
+
+    async function downloadAllResized() {
+      if (!resizedBatchFiles.length) return;
+      const { zipBlob, zipName } = cachedResizedZipFile
+        ? { zipBlob: cachedResizedZipFile, zipName: cachedResizedZipFile.name }
+        : await buildResizedZipFile();
       const zipUrl = URL.createObjectURL(zipBlob);
       const a = document.createElement('a');
       a.href = zipUrl;
-      a.download = `seafarer_resized_${new Date().toISOString().slice(0, 10)}.zip`;
+      a.download = zipName;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
+    }
+
+    function shareAllResized() {
+      if (!resizedBatchFiles.length) return;
+
+      // If ZIP isn't pre-built yet, build it now and ask user to tap Share once ready
+      if (!cachedResizedZipFile) {
+        buildResizedZipFile().then(() => {
+          alert('ZIP file is ready! Tap Share again to send.');
+        });
+        return;
+      }
+
+      if (navigator.canShare && navigator.canShare({ files: [cachedResizedZipFile] })) {
+        navigator.share({
+          title: cachedResizedZipFile.name,
+          files: [cachedResizedZipFile]
+        }).catch(err => {
+          if (err.name !== 'AbortError') {
+            downloadAllResized();
+          }
+        });
+      } else {
+        // Fallback if browser blocks .zip sharing
+        downloadAllResized();
+      }
     }
 
     // --- TRUE WIND & BEAUFORT CALCULATOR ---
@@ -2468,6 +2504,7 @@ function pushChecklistToCalendar(scope) {
     renderTasks();
   </script>
   <script src="./checklist.js"></script>
+  <script src="books.js"></script>
   <script src="./bonded-history.js"></script>
 </body>
 </html>
