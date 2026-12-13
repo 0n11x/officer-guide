@@ -192,17 +192,17 @@
 
 
 
-  <!-- CLEAN SINGLE-ROW TOP BAR -->
+<!-- CLEAN SINGLE-ROW TOP BAR -->
   <div class="action-bar">
     <div class="menu-wrapper">
       <button class="nav-btn" id="btnMenu" onclick="toggleToolsMenu(event)" style="width: 100%;">☰ Menu</button>
       <div class="menu-dropdown" id="toolsMenuDropdown">
-        <button id="btnStars" onclick="selectMenuTool('stars')">🔭 Stars</button>
-        <button id="btnWind" onclick="selectMenuTool('wind')">💨 Wind</button>
         <button id="btnResize" onclick="selectMenuTool('resize')">🖼️ Resize</button>
         <button id="btnBonded" onclick="selectMenuTool('bonded')">📦 Bonded</button>
         <button id="btnPorts" onclick="selectMenuTool('ports')">🏳️ Flags & Ports</button>
         <button id="btnCalc" onclick="selectMenuTool('calc')">🧮 Calculator</button>
+        <button id="btnInventory" onclick="selectMenuTool('inventory')">🧯 Inventory</button>
+        <button id="btnStudynotes" onclick="selectMenuTool('studynotes')">📚 Study Notes</button>
       </div>
     </div>
     <button class="nav-btn active" id="btnList" onclick="switchTab('list')">📋 List</button>
@@ -210,6 +210,7 @@
     <button class="nav-btn" id="btnNotes" onclick="switchTab('notes')">📝 Notes</button>
     <button class="notify-btn" onclick="requestPermission()">🔔 Alerts</button>
   </div>
+
 
 
 
@@ -302,39 +303,19 @@
 
 
 
-  <!-- TAB 4: CELESTIAL STAR FINDER -->
-  <div id="starsSection" style="display: none;">
-    <div class="card">
-      <button style="background:#0d9488; margin-bottom:12px;" onclick="useGPS()">📍 Use My Current GPS & UTC Time</button>
-      <div class="row-2">
-        <div>
-          <label for="latInput">Latitude (+N / -S)</label>
-          <input type="number" step="any" id="latInput" placeholder="e.g., 51.92">
-        </div>
-        <div>
-          <label for="lonInput">Longitude (+E / -W)</label>
-          <input type="number" step="any" id="lonInput" placeholder="e.g., 4.48">
-        </div>
-      </div>
-      <label for="starTimeInput">Observation Time (UTC)</label>
-      <input type="datetime-local" id="starTimeInput">
-      <button onclick="calculateStars()">🔭 Find Visible Navigational Stars</button>
-    </div>
-
-    <div class="card">
-      <label>Stars Above Horizon (Gold = 15°–65° Sextant Window)</label>
-      <div id="starResultsList">
-        <p style="color:#64748b; font-size:0.85rem; margin:0;">Enter your coordinates and UTC time above to calculate Altitude (Hc) & True Azimuth (Zn).</p>
-      </div>
-    </div>
-  </div>
-
-    <!-- TAB 5: OFFLINE BATCH IMAGE RESIZER -->
+<!-- TAB 5: OFFLINE BATCH IMAGE RESIZER -->
   <div id="resizeSection" style="display: none;">
     <div class="card">
-      <label for="imgInput">1. Select Photos / Documents (Multiple Allowed)</label>
-      <input type="file" id="imgInput" accept="image/*" multiple onchange="previewOriginalInfo()">
-      <div id="origInfo" style="font-size:0.8rem; color:#94a3b8; margin-bottom:10px;"></div>
+      <label>1. Select Photos / Documents (Add Multiple Batches)</label>
+      <div style="display:flex; gap:8px; margin-bottom:10px;">
+        <button type="button" onclick="document.getElementById('imgInput').click()" style="flex:1; background:#334155; border:1px solid #475569; padding:10px 12px; font-size:0.85rem; margin:0;">➕ Add Photos</button>
+        <button type="button" onclick="document.getElementById('folderInput').click()" style="flex:1; background:#334155; border:1px solid #475569; padding:10px 12px; font-size:0.85rem; margin:0;">📁 Add Folder</button>
+        <input type="file" id="imgInput" accept="image/*" multiple onchange="addFilesToQueue(this.files)" style="display:none;">
+        <input type="file" id="folderInput" webkitdirectory directory multiple accept="image/*" onchange="addFilesToQueue(this.files)" style="display:none;">
+      </div>
+      <div id="origInfo" style="font-size:0.85rem; color:#38bdf8; font-weight:600; margin-bottom:10px;"></div>
+
+
 
       <div class="row-2">
         <div>
@@ -366,66 +347,18 @@
     </div>
 
     <div class="card" id="resizeResultCard" style="display:none;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
         <label id="batchSummaryInfo" style="color:#4ade80; margin:0;"></label>
         <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
+          <button onclick="resetBatchResizer()" style="width:auto; background:#475569; padding:6px 12px; font-size:0.8rem; margin:0;">↺ Reset</button>
           <button onclick="downloadAllResized()" style="width:auto; background:#0d9488; padding:6px 12px; font-size:0.8rem; margin:0;">📦 Download ZIP</button>
-          <button onclick="shareAllResized()" style="width:auto; background:#2563eb; padding:6px 12px; font-size:0.8rem; margin:0;">📤 Share</button>
         </div>
       </div>
       <div id="batchResultsList"></div>
     </div>
   </div>
 
-  <!-- TAB 6: TRUE WIND CALCULATOR -->
-  <div id="windSection" style="display: none;">
-    <div class="card">
-      <div class="row-2">
-        <div>
-          <label for="shipCourse">Ship's Course (°T)</label>
-          <input type="number" step="any" id="shipCourse" placeholder="e.g., 090">
-        </div>
-        <div>
-          <label for="shipSpeed">Ship's Speed (kts)</label>
-          <input type="number" step="any" id="shipSpeed" placeholder="e.g., 14.5">
-        </div>
-      </div>
 
-      <label for="windMode">Relative Wind Reference</label>
-      <select id="windMode">
-        <option value="rel" selected>Relative to Bow (000° = Dead Ahead, 090° = Stbd, 270° = Port)</option>
-        <option value="app">Apparent True Direction (°T)</option>
-      </select>
-
-      <div class="row-2">
-        <div>
-          <label for="relWindDir">Rel. Wind Dir (°)</label>
-          <input type="number" step="any" id="relWindDir" placeholder="e.g., 045">
-        </div>
-        <div>
-          <label for="relWindSpd">Rel. Wind Speed (kts)</label>
-          <input type="number" step="any" id="relWindSpd" placeholder="e.g., 22.0">
-        </div>
-      </div>
-
-      <button onclick="calculateTrueWind()">💨 Calculate True Wind</button>
-    </div>
-
-    <div class="card" id="windResultCard" style="display: none;">
-      <label style="color:#4ade80; margin-bottom:8px;">Logbook True Wind Result</label>
-      <div style="display:flex; justify-content:space-between; background:#0f172a; border:1px solid #334155; border-radius:8px; padding:12px; margin-bottom:8px;">
-        <div>
-          <div style="font-size:0.75rem; color:#94a3b8;">TRUE DIRECTION</div>
-          <div id="trueWindDirOut" style="font-size:1.3rem; font-weight:bold; color:#fbbf24; font-family:monospace;">---°T</div>
-        </div>
-        <div style="text-align:right;">
-          <div style="font-size:0.75rem; color:#94a3b8;">TRUE SPEED</div>
-          <div id="trueWindSpdOut" style="font-size:1.3rem; font-weight:bold; color:#38bdf8; font-family:monospace;">--.- kts</div>
-        </div>
-      </div>
-      <div id="beaufortOut" style="font-size:0.85rem; color:#cbd5e1; background:#0f172a; border:1px solid #334155; border-radius:8px; padding:10px;"></div>
-    </div>
-  </div>
 
      <!-- TAB 7: BONDED STORE & CREW TALLY -->
   <div id="bondedSection" style="display: none;">
@@ -550,6 +483,9 @@
 <div id="calcSection" style="display: none;"></div>
 
 
+<div id="inventorySection" style="display: none;"></div>
+<div id="studyNotesSection" style="display: none;"></div>
+
   <!-- Load external offline flags & ports database -->
 <script src="maritime-data.js"></script>
 
@@ -669,12 +605,12 @@
 
     function switchTab(tab) {
       activeTab = tab;
-      ['List', 'Cal', 'Notes', 'Stars', 'Wind', 'Resize', 'Bonded', 'Ports', 'Calc'].forEach(t => {
+      ['List', 'Cal', 'Notes', 'Resize', 'Bonded', 'Ports', 'Calc', 'Inventory', 'Studynotes'].forEach(t => {
         const btn = document.getElementById('btn' + t);
         if (btn) btn.classList.toggle('active', tab === t.toLowerCase());
       });
 
-      const isMenuTool = ['stars', 'wind', 'resize', 'bonded', 'ports', 'calc'].includes(tab);
+      const isMenuTool = ['resize', 'bonded', 'ports', 'calc', 'inventory', 'studynotes'].includes(tab);
       const menuBtn = document.getElementById('btnMenu');
       if (menuBtn) menuBtn.classList.toggle('active', isMenuTool);
 
@@ -683,12 +619,12 @@
         listViewCard: (tab === 'list'),
         calendarViewCard: (tab === 'cal'),
         notesSection: (tab === 'notes'),
-        starsSection: (tab === 'stars'),
-        windSection: (tab === 'wind'),
         resizeSection: (tab === 'resize'),
         bondedSection: (tab === 'bonded'),
         portsSection: (tab === 'ports'),
-        calcSection: (tab === 'calc')
+        calcSection: (tab === 'calc'),
+        inventorySection: (tab === 'inventory'),
+        studyNotesSection: (tab === 'studynotes')
       };
 
       Object.entries(sections).forEach(([id, show]) => {
@@ -696,19 +632,14 @@
         if (el) el.style.display = show ? 'block' : 'none';
       });
 
-      if (tab === 'cal') renderCalendar();
-      if (tab === 'notes') renderNotes();
-      if (tab === 'bonded') renderBonded();
-      if (tab === 'ports') searchCountriesAndPorts();
+      if (tab === 'cal' && typeof renderCalendar === 'function') renderCalendar();
+      if (tab === 'notes' && typeof renderNotes === 'function') renderNotes();
+      if (tab === 'bonded' && typeof renderBonded === 'function') renderBonded();
+      if (tab === 'ports' && typeof searchCountriesAndPorts === 'function') searchCountriesAndPorts();
       if (tab === 'calc' && typeof initCalculatorsModule === 'function') initCalculatorsModule();
-      if (tab === 'stars' && document.getElementById('starTimeInput') && !document.getElementById('starTimeInput').value) {
-        document.getElementById('starTimeInput').value = new Date().toISOString().slice(0, 16);
-      }
+      if (tab === 'inventory' && typeof initInventoryModule === 'function') initInventoryModule();
+      if (tab === 'studynotes' && typeof initStudyNotesModule === 'function') initStudyNotesModule();
     }
-
-
-
-
 
 
 
@@ -1231,120 +1162,10 @@ function pushChecklistToCalendar(scope) {
     }
 
 
-    // --- CELESTIAL STAR FINDER (J2000 Navigational Stars) ---
-    const navStars = [
-      { name: "Polaris", const: "Ursa Minor", ra: 2.530, dec: 89.264 },
-      { name: "Sirius", const: "Canis Major", ra: 6.752, dec: -16.716 },
-      { name: "Canopus", const: "Carina", ra: 6.399, dec: -52.696 },
-      { name: "Arcturus", const: "Boötes", ra: 14.261, dec: 19.182 },
-      { name: "Vega", const: "Lyra", ra: 18.616, dec: 38.784 },
-      { name: "Capella", const: "Auriga", ra: 5.278, dec: 45.998 },
-      { name: "Rigel", const: "Orion", ra: 5.242, dec: -8.202 },
-      { name: "Procyon", const: "Canis Minor", ra: 7.655, dec: 5.225 },
-      { name: "Achernar", const: "Eridanus", ra: 1.629, dec: -57.237 },
-      { name: "Betelgeuse", const: "Orion", ra: 5.919, dec: 7.407 },
-      { name: "Altair", const: "Aquila", ra: 19.846, dec: 8.868 },
-      { name: "Aldebaran", const: "Taurus", ra: 4.599, dec: 16.509 },
-      { name: "Antares", const: "Scorpius", ra: 16.490, dec: -26.432 },
-      { name: "Spica", const: "Virgo", ra: 13.420, dec: -11.161 },
-      { name: "Pollux", const: "Gemini", ra: 7.755, dec: 28.026 },
-      { name: "Fomalhaut", const: "Piscis Austrinus", ra: 22.961, dec: -29.622 },
-      { name: "Deneb", const: "Cygnus", ra: 20.690, dec: 45.280 },
-      { name: "Regulus", const: "Leo", ra: 10.140, dec: 11.967 },
-      { name: "Dubhe", const: "Ursa Major", ra: 11.062, dec: 61.751 },
-      { name: "Alkaid", const: "Ursa Major", ra: 13.792, dec: 49.313 }
-    ];
-
-    function useGPS() {
-      if (!navigator.geolocation) return alert("GPS not supported on this device.");
-      navigator.geolocation.getCurrentPosition(pos => {
-        document.getElementById('latInput').value = pos.coords.latitude.toFixed(4);
-        document.getElementById('lonInput').value = pos.coords.longitude.toFixed(4);
-        document.getElementById('starTimeInput').value = new Date().toISOString().slice(0, 16);
-        calculateStars();
-      }, err => alert("Unable to fetch GPS. Please enter Latitude & Longitude manually."));
-    }
-
-    function getCompassDir(az) {
-      const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
-      return dirs[Math.round(az / 22.5) % 16];
-    }
-
-    function calculateStars() {
-      const lat = parseFloat(document.getElementById('latInput').value);
-      const lon = parseFloat(document.getElementById('lonInput').value);
-      const utcStr = document.getElementById('starTimeInput').value;
-
-      if (isNaN(lat) || isNaN(lon) || !utcStr) {
-        return alert("Enter Latitude, Longitude, and UTC Date/Time.");
-      }
-
-      const dateObj = new Date(utcStr + 'Z');
-      const jd = (dateObj.getTime() / 86400000) + 2440587.5;
-      const d = jd - 2451545.0;
-
-      let gmst = (280.46061837 + 360.98564736629 * d) % 360;
-      if (gmst < 0) gmst += 360;
-      let lst = (gmst + lon) % 360;
-      if (lst < 0) lst += 360;
-
-      const rad = Math.PI / 180;
-      const deg = 180 / Math.PI;
-      const latRad = lat * rad;
-
-      let visible = [];
-
-      navStars.forEach(star => {
-        const raDeg = star.ra * 15;
-        let lha = (lst - raDeg) % 360;
-        if (lha < 0) lha += 360;
-
-        const lhaRad = lha * rad;
-        const decRad = star.dec * rad;
-
-        const sinAlt = Math.sin(decRad) * Math.sin(latRad) + Math.cos(decRad) * Math.cos(latRad) * Math.cos(lhaRad);
-        const alt = Math.asin(sinAlt) * deg;
-
-        if (alt > 5) {
-          const cosAz = (Math.sin(decRad) - Math.sin(alt * rad) * Math.sin(latRad)) / (Math.cos(alt * rad) * Math.cos(latRad));
-          let az = Math.acos(Math.max(-1, Math.min(1, cosAz))) * deg;
-          if (Math.sin(lhaRad) > 0) az = 360 - az;
-
-          visible.push({
-            name: star.name,
-            const: star.const,
-            alt: alt.toFixed(1),
-            az: az.toFixed(0).padStart(3, '0'),
-            dir: getCompassDir(az),
-            prime: (alt >= 15 && alt <= 65)
-          });
-        }
-      });
-
-      visible.sort((a, b) => (b.prime - a.prime) || (b.alt - a.alt));
-
-      const out = document.getElementById('starResultsList');
-      if (!visible.length) {
-        out.innerHTML = '<p style="color:#94a3b8; font-size:0.85rem;">No major navigational stars above 5° horizon at this time.</p>';
-        return;
-      }
-
-      out.innerHTML = visible.map(s => `
-        <div class="star-row ${s.prime ? 'prime-sight' : ''}">
-          <div>
-            <div class="star-name">${s.name} ${s.prime ? '⭐' : ''}</div>
-            <div class="star-const">${s.const}</div>
-          </div>
-          <div class="star-coords">
-            <div class="alt-val">Alt (Hc): ${s.alt}°</div>
-            <div class="az-val">Brg (Zn): ${s.az}°T (${s.dir})</div>
-          </div>
-        </div>
-      `).join('');
-    }
-
-        // --- OFFLINE BATCH IMAGE RESIZER ---
+    // --- OFFLINE BATCH IMAGE RESIZER ---
+    let selectedSourceFiles = [];
     let resizedBatchFiles = [];
+    let cachedResizedZipFile = null;
 
     function formatBytes(bytes) {
       const kb = bytes / 1024;
@@ -1356,54 +1177,106 @@ function pushChecklistToCalendar(scope) {
       document.getElementById('customResBox').style.display = isCustom ? 'block' : 'none';
     }
 
-    function previewOriginalInfo() {
-      const files = document.getElementById('imgInput').files;
-      if (!files.length) return;
-      let totalBytes = 0;
-      for (let f of files) totalBytes += f.size;
-      document.getElementById('origInfo').textContent = `Selected: ${files.length} image(s) — Total: ${formatBytes(totalBytes)}`;
+    function addFilesToQueue(fileList) {
+      const incoming = Array.from(fileList).filter(f => f.type.startsWith('image/'));
+      if (!incoming.length) return;
+
+      // Append new files while skipping exact duplicates (same name + size)
+      for (const file of incoming) {
+        const exists = selectedSourceFiles.some(
+          existing => existing.name === file.name && existing.size === file.size
+        );
+        if (!exists) selectedSourceFiles.push(file);
+      }
+
+      // Clear native inputs so the user can pick another batch immediately
+      document.getElementById('imgInput').value = '';
+      const folderInput = document.getElementById('folderInput');
+      if (folderInput) folderInput.value = '';
+
+      updateQueueSummary();
     }
 
-    function processSingleImage(file, maxWidth, quality) {
+    function updateQueueSummary() {
+      const infoEl = document.getElementById('origInfo');
+      if (!selectedSourceFiles.length) {
+        infoEl.innerHTML = '';
+        return;
+      }
+      const totalBytes = selectedSourceFiles.reduce((sum, f) => sum + f.size, 0);
+      infoEl.innerHTML = `Queued: ${selectedSourceFiles.length} image(s) — Total: ${formatBytes(totalBytes)} <a href="javascript:void(0)" onclick="resetBatchResizer()" style="color:#f87171; margin-left:8px; text-decoration:underline;">Clear</a>`;
+    }
+
+    function resetBatchResizer() {
+      resizedBatchFiles.forEach(item => {
+        if (item.url) URL.revokeObjectURL(item.url);
+      });
+      selectedSourceFiles = [];
+      resizedBatchFiles = [];
+      cachedResizedZipFile = null;
+
+      document.getElementById('imgInput').value = '';
+      const folderInput = document.getElementById('folderInput');
+      if (folderInput) folderInput.value = '';
+
+      document.getElementById('origInfo').textContent = '';
+      document.getElementById('resPreset').value = '1280';
+      document.getElementById('imgQuality').value = '0.75';
+      document.getElementById('customWidthInput').value = '';
+      document.getElementById('customResBox').style.display = 'none';
+
+      document.getElementById('batchSummaryInfo').textContent = '';
+      document.getElementById('batchResultsList').innerHTML = '';
+      document.getElementById('resizeResultCard').style.display = 'none';
+    }
+
+    function processSingleImage(file, maxWidth, quality, index) {
       return new Promise(resolve => {
-        const reader = new FileReader();
-        reader.onload = function(e) {
-          const img = new Image();
-          img.onload = function() {
-            let width = img.width;
-            let height = img.height;
+        // Use createObjectURL instead of FileReader/DataURL to prevent mobile RAM crashes on 100+ photos
+        const srcUrl = URL.createObjectURL(file);
+        const img = new Image();
 
-            if (width > maxWidth) {
-              height = Math.round((height * maxWidth) / width);
-              width = maxWidth;
-            }
+        img.onload = function() {
+          URL.revokeObjectURL(srcUrl);
+          let width = img.width;
+          let height = img.height;
 
-            const canvas = document.createElement('canvas');
-            canvas.width = width;
-            canvas.height = height;
-            canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+          if (width > maxWidth) {
+            height = Math.round((height * maxWidth) / width);
+            width = maxWidth;
+          }
 
-            canvas.toBlob(blob => {
-              resolve({
-                blob,
-                url: URL.createObjectURL(blob),
-                name: `resized_${width}px_${file.name.replace(/\.[^/.]+$/, "")}.jpg`,
-                width,
-                height,
-                origSize: file.size,
-                newSize: blob.size
-              });
-            }, 'image/jpeg', quality);
-          };
-          img.src = e.target.result;
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+
+          canvas.toBlob(blob => {
+            // Prefix with index so duplicate filenames from different folders don't overwrite in ZIP
+            const prefix = String(index + 1).padStart(3, '0');
+            resolve({
+              blob,
+              url: URL.createObjectURL(blob),
+              name: `${prefix}_resized_${width}px_${file.name.replace(/\.[^/.]+$/, "")}.jpg`,
+              width,
+              height,
+              origSize: file.size,
+              newSize: blob.size
+            });
+          }, 'image/jpeg', quality);
         };
-        reader.readAsDataURL(file);
+
+        img.onerror = function() {
+          URL.revokeObjectURL(srcUrl);
+          resolve(null);
+        };
+
+        img.src = srcUrl;
       });
     }
 
     async function resizeBatchImages() {
-      const files = Array.from(document.getElementById('imgInput').files);
-      if (!files.length) return alert("Please select one or more images first.");
+      if (!selectedSourceFiles.length) return alert("Please select one or more images first.");
 
       const preset = document.getElementById('resPreset').value;
       const maxWidth = preset === 'custom'
@@ -1414,18 +1287,25 @@ function pushChecklistToCalendar(scope) {
       const quality = parseFloat(document.getElementById('imgQuality').value);
 
       const listEl = document.getElementById('batchResultsList');
-      listEl.innerHTML = '<p style="color:#94a3b8; font-size:0.85rem;">Processing images offline...</p>';
       document.getElementById('resizeResultCard').style.display = 'block';
 
+      resizedBatchFiles.forEach(item => {
+        if (item.url) URL.revokeObjectURL(item.url);
+      });
       resizedBatchFiles = [];
+      cachedResizedZipFile = null;
+
       let totalOrig = 0;
       let totalNew = 0;
 
-      for (const file of files) {
-        const res = await processSingleImage(file, maxWidth, quality);
-        resizedBatchFiles.push(res);
-        totalOrig += res.origSize;
-        totalNew += res.newSize;
+      for (let i = 0; i < selectedSourceFiles.length; i++) {
+        listEl.innerHTML = `<p style="color:#94a3b8; font-size:0.85rem;">Processing image ${i + 1} of ${selectedSourceFiles.length}...</p>`;
+        const res = await processSingleImage(selectedSourceFiles[i], maxWidth, quality, i);
+        if (res) {
+          resizedBatchFiles.push(res);
+          totalOrig += res.origSize;
+          totalNew += res.newSize;
+        }
       }
 
       document.getElementById('batchSummaryInfo').textContent =
@@ -1433,7 +1313,7 @@ function pushChecklistToCalendar(scope) {
 
       listEl.innerHTML = resizedBatchFiles.map(item => `
         <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; background:#0f172a; border:1px solid #334155; border-radius:8px; padding:8px; margin-bottom:8px;">
-          <img src="${item.url}" style="width:48px; height:48px; object-fit:cover; border-radius:6px;">
+          <img src="${item.url}" loading="lazy" style="width:48px; height:48px; object-fit:cover; border-radius:6px;">
           <div style="flex:1; overflow:hidden;">
             <div style="font-size:0.82rem; font-weight:bold; color:#f8fafc; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${item.name}</div>
             <div style="font-size:0.75rem; color:#94a3b8;">${item.width}×${item.height} • ${formatBytes(item.newSize)}</div>
@@ -1454,8 +1334,6 @@ function pushChecklistToCalendar(scope) {
       }
       return (crc ^ -1) >>> 0;
     }
-
-    let cachedResizedZipFile = null;
 
     async function buildResizedZipFile() {
       const encoder = new TextEncoder();
@@ -1549,93 +1427,9 @@ function pushChecklistToCalendar(scope) {
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(zipUrl), 1000);
     }
 
-    function shareAllResized() {
-      if (!resizedBatchFiles.length) return;
-
-      // If ZIP isn't pre-built yet, build it now and ask user to tap Share once ready
-      if (!cachedResizedZipFile) {
-        buildResizedZipFile().then(() => {
-          alert('ZIP file is ready! Tap Share again to send.');
-        });
-        return;
-      }
-
-      if (navigator.canShare && navigator.canShare({ files: [cachedResizedZipFile] })) {
-        navigator.share({
-          title: cachedResizedZipFile.name,
-          files: [cachedResizedZipFile]
-        }).catch(err => {
-          if (err.name !== 'AbortError') {
-            downloadAllResized();
-          }
-        });
-      } else {
-        // Fallback if browser blocks .zip sharing
-        downloadAllResized();
-      }
-    }
-
-    // --- TRUE WIND & BEAUFORT CALCULATOR ---
-    function getBeaufort(kts) {
-      const scale = [
-        [1, "Force 0 — Calm (Mirror-like sea)"],
-        [3, "Force 1 — Light Air (Scale-like ripples)"],
-        [6, "Force 2 — Light Breeze (Small wavelets)"],
-        [10, "Force 3 — Gentle Breeze (Large wavelets, scattered whitecaps)"],
-        [16, "Force 4 — Moderate Breeze (Small waves, frequent whitecaps)"],
-        [21, "Force 5 — Fresh Breeze (Moderate waves, many whitecaps)"],
-        [27, "Force 6 — Strong Breeze (Large waves forming, extensive foam)"],
-        [33, "Force 7 — Near Gale (Sea heaps up, foam blown in streaks)"],
-        [40, "Force 8 — Gale (Moderately high waves, spindrift)"],
-        [47, "Force 9 — Strong Gale (High waves, dense foam streaks)"],
-        [55, "Force 10 — Storm (Very high waves, overhanging crests)"],
-        [63, "Force 11 — Violent Storm (Exceptionally high waves)"],
-        [999, "Force 12 — Hurricane (Air filled with foam and spray)"]
-      ];
-      return scale.find(s => kts <= s[0])[1];
-    }
-
-    function calculateTrueWind() {
-      const course = parseFloat(document.getElementById('shipCourse').value);
-      const spd = parseFloat(document.getElementById('shipSpeed').value);
-      const relDir = parseFloat(document.getElementById('relWindDir').value);
-      const relSpd = parseFloat(document.getElementById('relWindSpd').value);
-      const mode = document.getElementById('windMode').value;
-
-      if ([course, spd, relDir, relSpd].some(isNaN)) {
-        return alert("Please enter Ship's Course, Speed, Relative Wind Direction, and Speed.");
-      }
-
-      // Convert relative wind to True Apparent Direction (where wind is blowing FROM)
-      const appDirDeg = (mode === 'rel') ? (course + relDir) % 360 : relDir % 360;
-
-      const rad = Math.PI / 180;
-      const deg = 180 / Math.PI;
-
-      // Vector components (North = +Y, East = +X)
-      const appRad = appDirDeg * rad;
-      const crsRad = course * rad;
-
-      // True Wind FROM vector = Apparent Wind FROM vector - Ship Velocity vector
-      const twNorth = relSpd * Math.cos(appRad) - spd * Math.cos(crsRad);
-      const twEast  = relSpd * Math.sin(appRad) - spd * Math.sin(crsRad);
-
-      const trueSpd = Math.sqrt(twNorth * twNorth + twEast * twEast);
-      let trueDir = Math.atan2(twEast, twNorth) * deg;
-      if (trueDir < 0) trueDir += 360;
-
-      const dirFormatted = Math.round(trueDir).toString().padStart(3, '0');
-      const compass = getCompassDir(trueDir);
-
-      document.getElementById('trueWindDirOut').textContent = `${dirFormatted}°T (${compass})`;
-      document.getElementById('trueWindSpdOut').textContent = `${trueSpd.toFixed(1)} kts`;
-      document.getElementById('beaufortOut').textContent = `🌊 ${getBeaufort(trueSpd)}`;
-      document.getElementById('windResultCard').style.display = 'block';
-    }
-
- 
  
 
       // --- PERSISTENT HEADER BRIDGE BELL TIMER + WAKE LOCK + SERVICE WORKER ---
@@ -2506,6 +2300,8 @@ function pushChecklistToCalendar(scope) {
   <script src="./checklist.js"></script>
   <script src="books.js"></script>
   <script src="./bonded-history.js"></script>
+  <script src="inventory.js"></script>
+  <script src="study-notes.js"></script>
 </body>
 </html>
 

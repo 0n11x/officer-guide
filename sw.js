@@ -1,10 +1,12 @@
-const CACHE_NAME = 'officer-guide-offline-v3';
+const CACHE_NAME = 'officer-guide-offline-v4';
 const ASSETS = [
   './',
   './index.html',
   './maritime-data.js',
   './calculators.js',
+  './inventory.js',
   './checklist.js',
+  './study-notes.js'
   './bonded-history.js',
   './books.js',
   './pdf.min.js',
