@@ -1,4 +1,4 @@
-const CACHE_NAME = 'officer-guide-offline-v4';
+const CACHE_NAME = 'officer-guide-offline-v5';
 const ASSETS = [
   './',
   './index.html',

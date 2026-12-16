@@ -234,10 +234,10 @@ function initCalculatorsModule() {
       </div>
     </div>
 
-    <!-- TOOL F: COMPASS ERROR RECORD BOOK + CELESTIAL Zn FINDER (SUN & STARS) -->
+      <!-- TOOL F: COMPASS ERROR RECORD BOOK + CELESTIAL Zn FINDER (SUN & STARS) -->
     <div id="calcCompBox" style="display: none;">
 
-<!-- CELESTIAL TRUE AZIMUTH (Zn) FINDER FOR COLUMN 1 -->
+      <!-- CELESTIAL TRUE AZIMUTH (Zn) FINDER FOR COLUMN 1 -->
       <div class="card" style="border: 1px solid #334155;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 4px;">
           <label style="color: #fbbf24; margin: 0;">🔭 Auto-Find Col 1: Sun / Star Azimuth (Zn)</label>
@@ -267,20 +267,25 @@ function initCalculatorsModule() {
           </select>
         </div>
 
+        <!-- UTC DATE, TIME & SEPARATE SECONDS INPUT FOR MOBILE -->
+        <div style="display: grid; grid-template-columns: 1fr 68px; gap: 6px; margin-bottom: 8px;">
+          <div>
+            <label for="celUtcTime">UTC Date & Time (HH:MM)</label>
+            <input type="datetime-local" id="celUtcTime" style="margin:0; padding:6px; font-size:0.75rem; width:100%; box-sizing:border-box;">
+          </div>
+          <div>
+            <label for="celUtcSec">Sec (SS)</label>
+            <input type="number" id="celUtcSec" min="0" max="59" placeholder="00" style="margin:0; padding:6px; font-size:0.82rem; text-align:center; width:100%; box-sizing:border-box;">
+          </div>
+        </div>
 
-        <div class="row-2" style="gap: 6px; margin-bottom: 8px;">
-          <div>
-            <label for="celUtcTime">UTC Date & Time (HH:MM:SS)</label>
-            <input type="datetime-local" step="1" id="celUtcTime" style="margin:0; padding:6px; font-size:0.75rem; width:100%; box-sizing:border-box;">
-          </div>
-          <div>
-            <label for="celBodyFilter">Celestial Body</label>
-            <select id="celBodyFilter" style="margin:0; padding:7px; font-size:0.82rem;">
-              <option value="all">☀️ Sun + ⭐ Visible Stars</option>
-              <option value="sun">☀️ Sun Only</option>
-              <option value="stars">⭐ Visible Stars Only</option>
-            </select>
-          </div>
+        <div style="margin-bottom: 8px;">
+          <label for="celBodyFilter">Celestial Body</label>
+          <select id="celBodyFilter" style="margin:0; padding:7px; font-size:0.82rem; width:100%; box-sizing:border-box;">
+            <option value="all">☀️ Sun + ⭐ Visible Stars</option>
+            <option value="sun">☀️ Sun Only</option>
+            <option value="stars">⭐ Visible Stars Only</option>
+          </select>
         </div>
 
         <button type="button" onclick="findCelestialAzimuths()" style="margin-bottom: 0; background: #0284c7;">🔭 Calculate True Azimuth (Zn)</button>
@@ -332,7 +337,6 @@ function initCalculatorsModule() {
             <option value="W">West (W)</option>
           </select>
         </div>
-
 
         <div style="display: flex; gap: 6px;">
           <button onclick="calculateCompassLogBook()" style="flex: 1; margin-bottom: 0;">🧲 Calculate Log Entries</button>
@@ -397,6 +401,9 @@ function initCalculatorsModule() {
           </div>
         </div>
       </div>
+    </div> <!-- Closes #calcCompBox -->
+
+
 
     <!-- TOOL G: TRUE WIND CALCULATOR -->
     <div id="calcWindBox" style="display: none;">
@@ -541,7 +548,7 @@ function initCalculatorsModule() {
           <button onclick="swapMaritimeUnits()" style="width: auto; margin: 0; padding: 4px 14px; font-size: 0.78rem; background: #334155;">⇅ Swap Units</button>
         </div>
 
-        <div style="background:#0f172a; border:1px solid #38bdf8; border-radius:8px; padding:12px; text-align:center;">
+                <div style="background:#0f172a; border:1px solid #38bdf8; border-radius:8px; padding:12px; text-align:center;">
           <div id="unitResultMain" style="font-size:1.35rem; font-weight:bold; color:#4ade80; font-family:monospace;">0.00</div>
           <div id="unitFormulaInfo" style="font-size:0.75rem; color:#94a3b8; margin-top:4px; font-family:monospace;"></div>
         </div>
@@ -552,6 +559,14 @@ function initCalculatorsModule() {
 
   container.dataset.loaded = 'true';
   initCurrencyConverter();
+  populateUnitDropdowns();
+
+  const now = new Date();
+  const celTimeEl = document.getElementById('celUtcTime');
+  const celSecEl = document.getElementById('celUtcSec');
+  if (celTimeEl) celTimeEl.value = now.toISOString().slice(0, 16);
+  if (celSecEl) celSecEl.value = now.getUTCSeconds().toString().padStart(2, '0');
+
 
 
 
@@ -983,7 +998,9 @@ function copyDrOrNoonToCel() {
 }
 
 function fillCelestialGpsUtc() {
-   document.getElementById('celUtcTime').value = new Date().toISOString().slice(0, 19);
+  const now = new Date();
+  document.getElementById('celUtcTime').value = now.toISOString().slice(0, 16);
+  document.getElementById('celUtcSec').value = now.getUTCSeconds().toString().padStart(2, '0');
 
   if (!navigator.geolocation) {
     return alert("GPS not supported on this device. Enter Degrees & Minutes manually.");
@@ -1010,7 +1027,6 @@ function fillCelestialGpsUtc() {
     { enableHighAccuracy: true, timeout: 8000 }
   );
 }
-
 
 function calcAltAzFromRaDec(latDeg, lonDeg, jd, raHours, decDeg) {
   const rad = Math.PI / 180;
@@ -1055,6 +1071,7 @@ function findCelestialAzimuths() {
   const lat = dmsToDecimal('celLatDeg', 'celLatMin', 'celLatHem');
   const lon = dmsToDecimal('celLonDeg', 'celLonMin', 'celLonHem');
   const utcStr = document.getElementById('celUtcTime').value;
+  const secRaw = document.getElementById('celUtcSec').value;
   const filter = document.getElementById('celBodyFilter').value;
 
   if (isNaN(lat) || isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
@@ -1062,9 +1079,16 @@ function findCelestialAzimuths() {
   }
   if (!utcStr) return alert("Please select UTC Date & Time.");
 
+  const secVal = secRaw === '' ? 0 : parseInt(secRaw, 10);
+  if (isNaN(secVal) || secVal < 0 || secVal > 59) {
+    return alert("Please enter valid Seconds (00 to 59).");
+  }
 
-  const normalizedUtc = utcStr.length === 16 ? `${utcStr}:00Z` : `${utcStr}Z`;
-  const utcMs = Date.parse(normalizedUtc);
+  const baseDateTime = utcStr.slice(0, 16);
+  const secPadded = secVal.toString().padStart(2, '0');
+  const utcMs = Date.parse(`${baseDateTime}:${secPadded}Z`);
+  if (isNaN(utcMs)) return alert("Invalid UTC Date & Time format.");
+
   const jd = (utcMs / 86400000) + 2440587.5;
 
   const results = [];
@@ -1193,11 +1217,13 @@ function calculateCompassLogBook() {
     document.getElementById('compOut9').textContent = 'Enter Col 8';
   }
 
-  // Populate Date/Time (UTC) and Position Header
+  // Populate Date/Time (UTC) including separate Seconds input
   const utcInput = document.getElementById('celUtcTime').value;
+  const secVal = Math.min(59, Math.max(0, parseInt(document.getElementById('celUtcSec').value, 10) || 0));
+  const secPadded = secVal.toString().padStart(2, '0');
   const formattedDateTime = utcInput
-    ? utcInput.replace('T', ' ') + ' UTC'
-    : new Date().toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
+    ? `${utcInput.slice(0, 16).replace('T', ' ')}:${secPadded} UTC`
+    : `${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`;
   document.getElementById('compOutDateTime').textContent = formattedDateTime;
 
   const latDeg = document.getElementById('celLatDeg').value;
@@ -1219,13 +1245,17 @@ function calculateCompassLogBook() {
 }
 
 function resetCompassLogBook() {
-  ['compCol1TrueBrg', 'compCol2GyroBrg', 'compCol4GyroCrs', 'compCol6StdCrs', 'compCol8VarVal'].forEach(id => {
+  ['compCol1TrueBrg', 'compCol2GyroBrg', 'compCol4GyroCrs', 'compCol6StdCrs', 'compCol8VarVal', 'celUtcSec'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = '';
   });
   document.getElementById('compCol8VarDir').value = 'E';
   document.getElementById('compResultCard').style.display = 'none';
+
+  const badge = document.getElementById('compSelectedBodyBadge');
+  if (badge) badge.textContent = '';
 }
+
 
 
 // =========================================================================
@@ -1278,8 +1308,10 @@ function calculateCalcTrueWind() {
   if (isNaN(shipSpd) || shipSpd < 0) {
     return alert("Please enter a valid Ship Speed in knots.");
   }
-  if (isNaN(appAngRaw) || appAngRaw < 0 || appAngRaw > 360) {
-    return alert("Please enter a valid Apparent Wind Angle.");
+
+  const maxAppAng = relMode === 'rel360' ? 360 : 180;
+  if (isNaN(appAngRaw) || appAngRaw < 0 || appAngRaw > maxAppAng) {
+    return alert(`Please enter a valid Apparent Wind Angle (000° to ${maxAppAng}°).`);
   }
   if (isNaN(appSpdRaw) || appSpdRaw < 0) {
     return alert("Please enter a valid Apparent Wind Speed.");
@@ -1306,13 +1338,14 @@ function calculateCalcTrueWind() {
 
   const trueSpdKts = Math.hypot(uTrue, vTrue);
   const trueDirDeg = trueSpdKts < 0.05 ? 0 : normalize360(Math.atan2(uTrue, vTrue) * (180 / Math.PI));
+  const roundedDir = Math.round(trueDirDeg) % 360;
 
   const pt16 = degToCompassPoint16(trueDirDeg);
   const bft = getBeaufortScale(trueSpdKts);
   const msVal = trueSpdKts * 0.514444;
   const kmhVal = trueSpdKts * 1.852;
 
-  document.getElementById('windTrueDirOut').textContent = `${Math.round(trueDirDeg).toString().padStart(3, '0')}° T (${pt16})`;
+  document.getElementById('windTrueDirOut').textContent = `${roundedDir.toString().padStart(3, '0')}° T (${pt16})`;
   document.getElementById('windTrueSpdOut').textContent = `${trueSpdKts.toFixed(1)} kts`;
   document.getElementById('windBeaufortOut').textContent = `Force ${bft.f} (${bft.desc})`;
   document.getElementById('windAltUnitsOut').textContent = `${msVal.toFixed(1)} m/s • ${kmhVal.toFixed(1)} km/h`;
@@ -1321,6 +1354,7 @@ function calculateCalcTrueWind() {
   resCard.style.display = 'block';
   resCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
+
 
 
 function resetTrueWind() {
@@ -1432,20 +1466,25 @@ async function fetchLiveRatesOnline() {
   const btn = document.getElementById('btnSyncRates');
   btn.textContent = 'Syncing...';
   try {
-    const res = await fetch('https://er-api.com');
+    const res = await fetch('https://open.er-api.com/v6/latest/USD');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    if (data && data.rates) {
+    if (data && data.result === 'success' && data.rates) {
       savedRates = data.rates;
       localStorage.setItem('seafarerCurrencyRates', JSON.stringify(savedRates));
       customPairRate = null;
       convertCurrency();
       alert("✅ Exchange rates updated and saved for offline use!");
+    } else {
+      throw new Error(data['error-type'] || 'Invalid API response');
     }
   } catch (e) {
     alert("Could not reach exchange server. Using offline rates.");
+  } finally {
+    btn.textContent = '🔄 Sync Rates';
   }
-  btn.textContent = '🔄 Sync Rates';
 }
+
 
 // =========================================================================
 // TOOL C: MARITIME UNIT CONVERTER ENGINE
