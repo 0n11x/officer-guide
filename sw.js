@@ -1,4 +1,4 @@
-const CACHE_NAME = 'officer-guide-offline-v5';
+const CACHE_NAME = 'officer-guide-offline-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -6,7 +6,7 @@ const ASSETS = [
   './calculators.js',
   './inventory.js',
   './checklist.js',
-  './study-notes.js'
+  './study-notes.js', // <-- Added missing comma here
   './bonded-history.js',
   './books.js',
   './pdf.min.js',
@@ -67,7 +67,10 @@ self.addEventListener('fetch', event => {
       })
       .catch(() =>
         caches.match(event.request, { ignoreSearch: true }).then(cached => {
-          return cached || caches.match('./index.html', { ignoreSearch: true });
+          if (cached) return cached;
+          if (event.request.mode === 'navigate') {
+            return caches.match('./index.html', { ignoreSearch: true });
+          }
         })
       )
   );

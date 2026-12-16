@@ -26,11 +26,29 @@ const DEFAULT_STUDY_NOTES = [
   }
 ];
 
-let studyNotesData = JSON.parse(localStorage.getItem('officerStudyNotes')) || [...DEFAULT_STUDY_NOTES];
+let studyNotesData;
+try {
+  const savedStudyNotes = localStorage.getItem('officerStudyNotes');
+  studyNotesData = savedStudyNotes ? JSON.parse(savedStudyNotes) : [...DEFAULT_STUDY_NOTES];
+} catch (e) {
+  console.error('Failed to parse saved study notes, loading defaults:', e);
+  studyNotesData = [...DEFAULT_STUDY_NOTES];
+}
+
 let activeStudyRank = '3off';
 let expandedStudyNoteId = null;
 let editingStudyNoteId = null;
-let pendingNoteAttachments = []; // Holds { id, name, type, size } while editing
+let pendingStudyAttachments = []; // Holds { id, name, type, size } while editing
+
+function persistStudyNotesToStorage() {
+  try {
+    localStorage.setItem('officerStudyNotes', JSON.stringify(studyNotesData));
+    return true;
+  } catch (e) {
+    alert('Storage limit reached! Export a backup and remove old notes to free space.');
+    return false;
+  }
+}
 
 // =========================================================================
 // INDEXEDDB HELPER FOR OFFLINE FILE STORAGE (PDFs, Images, Docs)
@@ -116,7 +134,7 @@ function initStudyNotesModule() {
           <div style="display: flex; align-items: center; gap: 7px;">
             <span style="font-size: 0.95rem;">📚</span>
             <span id="studyRankHeaderBadge" style="font-size: 0.82rem; font-weight: bold; color: #38bdf8; letter-spacing: 0.5px;">
-              3RD OFFICER NOTES
+              ${STUDY_RANKS[activeStudyRank].headerTitle}
             </span>
           </div>
           <span id="studyRankCountBadge" style="font-size: 0.72rem; color: #94a3b8; font-family: monospace; background: #1e293b; padding: 2px 8px; border-radius: 999px; border: 1px solid #334155;">
@@ -191,7 +209,6 @@ function initStudyNotesModule() {
   renderStudyNotesList();
 }
 
-
 function switchStudyRank(rankKey) {
   activeStudyRank = rankKey;
   expandedStudyNoteId = null;
@@ -252,14 +269,14 @@ function openStudyNoteEditor(noteId = null) {
     headingEl.textContent = `✏️ Edit Study Note (${STUDY_RANKS[activeStudyRank].btnLabel})`;
     titleInput.value = note.title;
     bodyInput.value = note.content;
-    pendingNoteAttachments = Array.isArray(note.attachments) ? [...note.attachments] : [];
+    pendingStudyAttachments = Array.isArray(note.attachments) ? [...note.attachments] : [];
     delBtn.style.display = 'inline-block';
   } else {
     editingStudyNoteId = null;
     headingEl.textContent = `➕ Add New Note (${STUDY_RANKS[activeStudyRank].btnLabel})`;
     titleInput.value = '';
     bodyInput.value = '';
-    pendingNoteAttachments = [];
+    pendingStudyAttachments = [];
     delBtn.style.display = 'none';
   }
 
@@ -268,9 +285,18 @@ function openStudyNoteEditor(noteId = null) {
   titleInput.focus();
 }
 
-function closeStudyNoteEditor() {
+async function closeStudyNoteEditor() {
+  for (const target of pendingStudyAttachments) {
+    const isSavedInExisting = studyNotesData.some(n =>
+      Array.isArray(n.attachments) && n.attachments.some(a => a.id === target.id)
+    );
+    if (!isSavedInExisting) {
+      await deleteStudyFileBlob(target.id).catch(() => {});
+    }
+  }
+
   editingStudyNoteId = null;
-  pendingNoteAttachments = [];
+  pendingStudyAttachments = [];
   const editorBox = document.getElementById('studyEditorBox');
   if (editorBox) editorBox.style.display = 'none';
 }
@@ -288,7 +314,7 @@ async function handleStudyFileSelect(event) {
       size: file.size,
       blob: file
     });
-    pendingNoteAttachments.push({
+    pendingStudyAttachments.push({
       id: fileId,
       name: file.name,
       type: file.type || 'application/octet-stream',
@@ -301,7 +327,7 @@ async function handleStudyFileSelect(event) {
 }
 
 async function removePendingAttachment(idx) {
-  const target = pendingNoteAttachments[idx];
+  const target = pendingStudyAttachments[idx];
   if (!target) return;
 
   const isSavedInExisting = studyNotesData.some(n =>
@@ -311,7 +337,7 @@ async function removePendingAttachment(idx) {
     await deleteStudyFileBlob(target.id).catch(() => {});
   }
 
-  pendingNoteAttachments.splice(idx, 1);
+  pendingStudyAttachments.splice(idx, 1);
   renderPendingAttachments();
 }
 
@@ -319,12 +345,12 @@ function renderPendingAttachments() {
   const listEl = document.getElementById('studyPendingFilesList');
   if (!listEl) return;
 
-  if (!pendingNoteAttachments.length) {
+  if (!pendingStudyAttachments.length) {
     listEl.innerHTML = '';
     return;
   }
 
-  listEl.innerHTML = pendingNoteAttachments.map((att, idx) => `
+  listEl.innerHTML = pendingStudyAttachments.map((att, idx) => `
     <div style="display: flex; justify-content: space-between; align-items: center; background: #1e293b; border: 1px solid #334155; border-radius: 5px; padding: 5px 8px; font-size: 0.76rem;">
       <span style="color: #e2e8f0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 78%;">
         📄 ${escapeHtmlSafe(att.name)} <span style="color: #94a3b8;">(${formatFileSizeShort(att.size)})</span>
@@ -339,7 +365,7 @@ async function saveStudyNote() {
   const content = document.getElementById('studyNoteBodyInput').value.trim();
 
   if (!title) return alert("Please enter a Title for your note.");
-  if (!content && !pendingNoteAttachments.length) {
+  if (!content && !pendingStudyAttachments.length) {
     return alert("Please enter your Notes or attach a file before saving.");
   }
 
@@ -347,14 +373,14 @@ async function saveStudyNote() {
     const idx = studyNotesData.findIndex(n => n.id === editingStudyNoteId);
     if (idx !== -1) {
       const oldAtts = studyNotesData[idx].attachments || [];
-      const keptIds = new Set(pendingNoteAttachments.map(a => a.id));
+      const keptIds = new Set(pendingStudyAttachments.map(a => a.id));
       for (const old of oldAtts) {
         if (!keptIds.has(old.id)) await deleteStudyFileBlob(old.id).catch(() => {});
       }
 
       studyNotesData[idx].title = title;
       studyNotesData[idx].content = content;
-      studyNotesData[idx].attachments = [...pendingNoteAttachments];
+      studyNotesData[idx].attachments = [...pendingStudyAttachments];
       expandedStudyNoteId = editingStudyNoteId;
     }
   } else {
@@ -364,13 +390,13 @@ async function saveStudyNote() {
       rank: activeStudyRank,
       title,
       content,
-      attachments: [...pendingNoteAttachments]
+      attachments: [...pendingStudyAttachments]
     });
     expandedStudyNoteId = newId;
   }
 
-  localStorage.setItem('officerStudyNotes', JSON.stringify(studyNotesData));
-  closeStudyNoteEditor();
+  persistStudyNotesToStorage();
+  await closeStudyNoteEditor();
   renderStudyNotesList();
 }
 
@@ -386,10 +412,10 @@ async function deleteStudyNote() {
   }
 
   studyNotesData = studyNotesData.filter(n => n.id !== editingStudyNoteId);
-  localStorage.setItem('officerStudyNotes', JSON.stringify(studyNotesData));
+  persistStudyNotesToStorage();
   if (expandedStudyNoteId === editingStudyNoteId) expandedStudyNoteId = null;
 
-  closeStudyNoteEditor();
+  await closeStudyNoteEditor();
   renderStudyNotesList();
 }
 
@@ -493,7 +519,6 @@ function renderStudyNotesList() {
   }).join('');
 }
 
-
 // =========================================================================
 // DOWNLOAD & UPLOAD STUDY NOTES BACKUP (NOTES + INDEXEDDB ATTACHMENTS)
 // =========================================================================
@@ -507,6 +532,9 @@ function blobToBase64DataUrl(blob) {
 }
 
 function base64DataUrlToBlob(dataUrl, fallbackType = 'application/octet-stream') {
+  if (typeof dataUrl !== 'string' || !dataUrl.includes(',')) {
+    throw new Error('Malformed attachment data in backup file.');
+  }
   const parts = dataUrl.split(',');
   const mimeMatch = parts[0].match(/:(.*?);/);
   const mime = mimeMatch ? mimeMatch[1] : fallbackType;
@@ -521,8 +549,8 @@ function base64DataUrlToBlob(dataUrl, fallbackType = 'application/octet-stream')
 
 async function exportStudyNotesBackup() {
   const btn = document.getElementById('btnExportStudyNotes');
-  const origLabel = btn ? btn.textContent : '⬇️ DOWNLOAD';
-  if (btn) btn.textContent = '⏳ Exporting...';
+  const origLabel = btn ? btn.textContent : '⬇️ SAVE';
+  if (btn) btn.textContent = '⏳...';
 
   try {
     const packagedFiles = {};
@@ -611,18 +639,19 @@ async function importStudyNotesBackup(event) {
 
     for (const incoming of parsed.notes) {
       if (!incoming.id || !incoming.title) continue;
+      if (!STUDY_RANKS[incoming.rank]) incoming.rank = activeStudyRank;
+
       if (!existingIds.has(incoming.id)) {
         studyNotesData.unshift(incoming);
         existingIds.add(incoming.id);
         addedCount++;
       } else {
-        // Update existing note if ID matches
         const idx = studyNotesData.findIndex(n => n.id === incoming.id);
         if (idx !== -1) studyNotesData[idx] = incoming;
       }
     }
 
-    localStorage.setItem('officerStudyNotes', JSON.stringify(studyNotesData));
+    persistStudyNotesToStorage();
     renderStudyNotesList();
     alert(`✅ Study notes restored! (${addedCount} new notes added)`);
   } catch (err) {
