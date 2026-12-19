@@ -1,15 +1,18 @@
-const CACHE_NAME = 'officer-guide-offline-v6';
+const CACHE_NAME = 'officer-guide-offline-v7';
 const ASSETS = [
   './',
   './index.html',
   './maritime-data.js',
+  './ports.js',
   './calculators.js',
   './inventory.js',
   './checklist.js',
-  './study-notes.js', // <-- Added missing comma here
+  './study-notes.js',
   './bonded-history.js',
   './books.js',
+  './resizer.js',
   './pdf.min.js',
+  './pdf.worker.min.js',
   './manifest.json',
   './icon.png',
   './Reference books/1. STCW 2010 - Regulations.pdf',
@@ -55,6 +58,9 @@ self.addEventListener('activate', event => {
 // Network-First when online, instant Offline Cache fallback (ignoring URL params) when at sea
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
+
+  // Ignore blob: URLs (used for offline Port Docs attachments)
+  if (event.request.url.startsWith('blob:')) return;
 
   event.respondWith(
     fetch(event.request)
