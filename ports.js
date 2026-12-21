@@ -1,4 +1,4 @@
- // ==========================================
+// ==========================================
 // STORAGE (LOCALSTORAGE FOR PORTS + INDEXEDDB FOR OFFLINE DOCS & ATTACHMENTS)
 // ==========================================
 let customPorts = JSON.parse(localStorage.getItem('seafarerCustomPorts') || '[]');
@@ -22,6 +22,18 @@ function openDocsDB() {
   });
 }
 
+function syncDocsFallbackToLocalStorage() {
+  try {
+    const liteDocs = customPortDocs.map(({ attachments, ...rest }) => ({
+      ...rest,
+      attachments: []
+    }));
+    localStorage.setItem('seafarerCustomPortDocs', JSON.stringify(liteDocs));
+  } catch (e) {
+    // Ignore quota errors on fallback storage
+  }
+}
+
 async function loadAllPortDocsFromDB() {
   try {
     const db = await openDocsDB();
@@ -37,7 +49,6 @@ async function loadAllPortDocsFromDB() {
       req.onerror = () => reject(req.error);
     });
   } catch (err) {
-    // Fallback to localStorage if IndexedDB is restricted
     return JSON.parse(localStorage.getItem('seafarerCustomPortDocs') || '[]');
   }
 }
@@ -71,20 +82,150 @@ function escapeHTML(str) {
     .replace(/'/g, '&#39;');
 }
 
-function getFlagHTML(iso, size = 28) {
-  const h = Math.round(size * 0.67);
-  const wrap = (svg) => `<svg width="${size}" height="${h}" viewBox="0 0 60 40" style="border-radius:3px; border:1px solid #475569; flex-shrink:0; display:inline-block; vertical-align:middle;">${svg}</svg>`;
-  const fallback = `<rect width="60" height="40" fill="#334155"/><text x="30" y="25" font-size="14" fill="#94A3B8" text-anchor="middle" font-family="sans-serif">${escapeHTML(iso || '?')}</text>`;
-  return wrap((typeof SVG_FLAGS !== 'undefined' && SVG_FLAGS[iso]) ? SVG_FLAGS[iso] : fallback);
+function escapeJSString(str) {
+  return String(str || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/"/g, '\\"')
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n');
 }
 
+function buildInlineFlagDataUri(iso) {
+  const fallback = `<rect width="60" height="40" fill="#334155"/><text x="30" y="25" font-size="14" fill="#94A3B8" text-anchor="middle" font-family="sans-serif">${escapeHTML(iso || '?')}</text>`;
+  const inlineSvg = (typeof SVG_FLAGS !== 'undefined' && SVG_FLAGS[iso]) ? SVG_FLAGS[iso] : fallback;
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    `<svg xmlns="http://w3.org" viewBox="0 0 60 40" preserveAspectRatio="none">${inlineSvg}</svg>`
+  );
+}
+
+function getFlagHTML(iso, size = 28, countryName = '') {
+  const h = Math.round(size * 0.75); // Matches 4:3 aspect ratio of flags/*.svg
+  const safeIso = escapeJSString(iso || '');
+  const safeIsoLower = escapeHTML(String(iso || '').toLowerCase());
+  const safeCountry = escapeJSString(countryName || iso || '');
+  const fallbackDataUri = buildInlineFlagDataUri(iso);
+
+  return `<img src="./flags/${safeIsoLower}.svg"
+               onerror="this.onerror=null; this.src='${fallbackDataUri}';"
+               onclick="event.stopPropagation(); openFlagZoom('${safeIso}', '${safeCountry}')"
+               title="Tap to zoom flag"
+               alt="${escapeHTML(countryName || iso || 'Flag')}"
+               width="${size}"
+               height="${h}"
+               style="width:${size}px; height:${h}px; object-fit:cover; border-radius:3px; border:1px solid #475569; flex-shrink:0; display:inline-block; vertical-align:middle; cursor:zoom-in; background:#1e293b;">`;
+}
+
+// ==========================================
+// FLAG ZOOM IN / OUT MODAL
+// ==========================================
+function openFlagZoom(iso, countryName = '') {
+  let modal = document.getElementById('flagZoomModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'flagZoomModal';
+    modal.onclick = closeFlagZoom;
+    modal.style.cssText = `
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      background: rgba(2, 6, 23, 0.85);
+      backdrop-filter: blur(4px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      opacity: 0;
+      transition: opacity 0.22s ease;
+      cursor: zoom-out;
+    `;
+    modal.innerHTML = `
+      <div id="flagZoomCard" style="
+        transform: scale(0.45);
+        transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        max-width: 92vw;
+      ">
+        <div id="flagZoomSvgWrap" style="
+          width: min(340px, 82vw);
+          aspect-ratio: 4 / 3;
+          border-radius: 10px;
+          overflow: hidden;
+          border: 2px solid #38bdf8;
+          box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
+          background: #1e293b;
+        "></div>
+        <div id="flagZoomLabel" style="
+          margin-top: 12px;
+          color: #f8fafc;
+          font-weight: 700;
+          font-size: 1rem;
+          text-align: center;
+          letter-spacing: 0.3px;
+        "></div>
+        <div style="
+          margin-top: 4px;
+          color: #94a3b8;
+          font-size: 0.75rem;
+        ">Tap anywhere to zoom out</div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  }
+
+  const svgWrap = document.getElementById('flagZoomSvgWrap');
+  const label = document.getElementById('flagZoomLabel');
+  const card = document.getElementById('flagZoomCard');
+
+  const safeIsoLower = escapeHTML(String(iso || '').toLowerCase());
+  const fallbackDataUri = buildInlineFlagDataUri(iso);
+
+  svgWrap.innerHTML = `
+    <img src="./flags/${safeIsoLower}.svg"
+         onerror="this.onerror=null; this.src='${fallbackDataUri}';"
+         alt="${escapeHTML(countryName || iso)}"
+         style="width:100%; height:100%; object-fit:cover; display:block;">
+  `;
+
+  let displayTitle = countryName || iso;
+  if (!countryName && typeof maritimeDB !== 'undefined') {
+    const found = maritimeDB.find(c => c.iso === iso);
+    if (found) displayTitle = `${found.country} (${found.iso})`;
+  } else if (countryName && iso && countryName !== iso) {
+    displayTitle = `${countryName} (${iso})`;
+  }
+  label.textContent = displayTitle;
+
+  modal.style.display = 'flex';
+  requestAnimationFrame(() => {
+    modal.style.opacity = '1';
+    card.style.transform = 'scale(1)';
+  });
+}
+
+function closeFlagZoom() {
+  const modal = document.getElementById('flagZoomModal');
+  const card = document.getElementById('flagZoomCard');
+  if (!modal) return;
+  modal.style.opacity = '0';
+  if (card) card.style.transform = 'scale(0.45)';
+  setTimeout(() => {
+    modal.style.display = 'none';
+  }, 220);
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeFlagZoom();
+});
 
 // ==========================================
 // SUB-TAB SWITCHING (PORTS vs PORT DOCS)
 // ==========================================
 function switchPortsSubTab(tab) {
   activePortsSubTab = tab;
-
   const btnPorts = document.getElementById('subTabBtnPorts');
   const btnDocs = document.getElementById('subTabBtnDocs');
   const viewPorts = document.getElementById('subViewPorts');
@@ -95,7 +236,6 @@ function switchPortsSubTab(tab) {
     btnPorts.style.color = '#0f172a';
     btnDocs.style.background = '#1e293b';
     btnDocs.style.color = '#94a3b8';
-
     viewPorts.style.display = 'block';
     viewDocs.style.display = 'none';
   } else {
@@ -103,10 +243,243 @@ function switchPortsSubTab(tab) {
     btnDocs.style.color = '#0f172a';
     btnPorts.style.background = '#1e293b';
     btnPorts.style.color = '#94a3b8';
-
     viewPorts.style.display = 'none';
     viewDocs.style.display = 'block';
     searchPortDocs();
+  }
+}
+
+// ==========================================
+// EXPORT & IMPORT PORT DOCS (DEVICE TRANSFER)
+// ==========================================
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    if (!(blob instanceof Blob)) {
+      return reject(new Error("Attachment is not a valid binary Blob."));
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error("FileReader failed to read attachment."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function base64ToBlob(dataUrl, fallbackType = 'application/octet-stream') {
+  const [header, base64Data] = String(dataUrl || '').split(',');
+  if (!base64Data) return null;
+  const mimeMatch = header.match(/:(.*?);/);
+  const mime = mimeMatch ? mimeMatch[1] : fallbackType;
+  const binaryStr = atob(base64Data);
+  const len = binaryStr.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binaryStr.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
+async function exportPortDocsBackup() {
+  if (!customPortDocs.length) {
+    return alert("No custom Port Docs saved to download.");
+  }
+
+  try {
+    const serializedDocs = await Promise.all(
+      customPortDocs.map(async (doc) => {
+        const serializedAttachments = await Promise.all(
+          (doc.attachments || []).map(async (att) => {
+            let dataUrl = att.dataUrl || null;
+            if (att.blob instanceof Blob) {
+              dataUrl = await blobToBase64(att.blob);
+            } else if (att.blob && typeof att.blob === 'object') {
+              const reconstructed = new Blob([att.blob], { type: att.type || 'application/octet-stream' });
+              dataUrl = await blobToBase64(reconstructed);
+            }
+            return {
+              name: att.name,
+              type: att.type,
+              size: att.size,
+              dataUrl
+            };
+          })
+        );
+        return { ...doc, attachments: serializedAttachments };
+      })
+    );
+
+    const backupPayload = {
+      app: 'OfficerGuide',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      customPorts,
+      portDocs: serializedDocs
+    };
+
+    const jsonBlob = new Blob([JSON.stringify(backupPayload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(jsonBlob);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `OfficerGuide_PortDocs_${dateStamp}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (err) {
+    const reason = (err && err.message) ? err.message : String(err || 'Unknown error');
+    alert("Failed to export port docs: " + reason);
+  }
+}
+
+function triggerLoadPortDocs() {
+  const input = document.getElementById('importPortDocsInput');
+  if (input) {
+    input.value = '';
+    input.click();
+  }
+}
+
+function mergeRequirementLines(existingReq, incomingReq) {
+  const linesA = String(existingReq || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const linesB = String(incomingReq || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const seen = new Set(linesA.map(l => l.toLowerCase()));
+  const merged = [...linesA];
+
+  linesB.forEach(line => {
+    if (!seen.has(line.toLowerCase())) {
+      seen.add(line.toLowerCase());
+      merged.push(line);
+    }
+  });
+  return merged.join('\n');
+}
+
+function mergeAttachments(existingAtts = [], incomingAtts = []) {
+  const merged = [...existingAtts];
+  incomingAtts.forEach(att => {
+    const isDuplicate = merged.some(e => e.name === att.name && e.size === att.size);
+    if (!isDuplicate) {
+      merged.push(att);
+    }
+  });
+  return merged;
+}
+
+function findMatchingPortDoc(portName, portCode, iso) {
+  return customPortDocs.find(d => {
+    const codeMatch = portCode && d.portCode && d.portCode.toUpperCase() === portCode.toUpperCase();
+    const nameMatch = d.portName.trim().toLowerCase() === portName.trim().toLowerCase() &&
+                      (!iso || d.iso === iso);
+    return codeMatch || nameMatch;
+  });
+}
+
+async function handleImportPortDocsFile(event) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const incomingDocs = Array.isArray(parsed) ? parsed : parsed.portDocs;
+
+    if (!Array.isArray(incomingDocs) || !incomingDocs.length) {
+      return alert("No valid Port Docs found in the selected file.");
+    }
+
+    if (Array.isArray(parsed.customPorts)) {
+      let portsAdded = false;
+      parsed.customPorts.forEach(cp => {
+        const exists = customPorts.some(existing => existing.code === cp.code);
+        if (!exists && cp.name && cp.code) {
+          customPorts.unshift({ ...cp, custom: true });
+          portsAdded = true;
+        }
+      });
+      if (portsAdded) {
+        localStorage.setItem('seafarerCustomPorts', JSON.stringify(customPorts));
+      }
+    }
+
+    let addedCount = 0;
+    let replacedCount = 0;
+    let mergedCount = 0;
+
+    for (const rawDoc of incomingDocs) {
+      if (!rawDoc.portName || !rawDoc.requirements) continue;
+
+      const restoredAttachments = (rawDoc.attachments || []).map(att => ({
+        name: att.name,
+        type: att.type || getMimeFromExtension(att.name),
+        size: att.size || 0,
+        blob: att.dataUrl ? base64ToBlob(att.dataUrl, att.type) : null
+      }));
+
+      const existing = findMatchingPortDoc(rawDoc.portName, rawDoc.portCode, rawDoc.iso);
+
+      if (existing) {
+        const shouldReplace = confirm(
+          `Port "${existing.portName}" (${existing.portCode || existing.iso}) already has saved Port Docs.\n\n` +
+          `• Click OK to REPLACE existing docs\n` +
+          `• Click Cancel to MERGE both checklists & attachments`
+        );
+
+        let updatedEntry;
+        if (shouldReplace) {
+          updatedEntry = {
+            ...existing,
+            iso: rawDoc.iso || existing.iso,
+            country: rawDoc.country || existing.country,
+            portName: rawDoc.portName,
+            portCode: rawDoc.portCode || existing.portCode,
+            requirements: rawDoc.requirements,
+            attachments: restoredAttachments,
+            updatedAt: new Date().toLocaleDateString()
+          };
+          replacedCount++;
+        } else {
+          updatedEntry = {
+            ...existing,
+            requirements: mergeRequirementLines(existing.requirements, rawDoc.requirements),
+            attachments: mergeAttachments(existing.attachments, restoredAttachments),
+            updatedAt: new Date().toLocaleDateString()
+          };
+          mergedCount++;
+        }
+
+        await savePortDocToDB(updatedEntry);
+        const idx = customPortDocs.findIndex(d => d.id === existing.id);
+        if (idx !== -1) customPortDocs[idx] = updatedEntry;
+      } else {
+        const newEntry = {
+          id: Date.now() + Math.floor(Math.random() * 10000),
+          iso: rawDoc.iso || '',
+          country: rawDoc.country || rawDoc.iso || '',
+          portName: rawDoc.portName,
+          portCode: rawDoc.portCode || '',
+          requirements: rawDoc.requirements,
+          attachments: restoredAttachments,
+          updatedAt: new Date().toLocaleDateString()
+        };
+        await savePortDocToDB(newEntry);
+        customPortDocs.unshift(newEntry);
+        addedCount++;
+      }
+    }
+
+    syncDocsFallbackToLocalStorage();
+    searchCountriesAndPorts();
+    searchPortDocs();
+
+    alert(
+      `Port Docs loaded successfully!\n` +
+      `• Added: ${addedCount}\n` +
+      `• Replaced: ${replacedCount}\n` +
+      `• Merged: ${mergedCount}`
+    );
+  } catch (err) {
+    alert("Error loading Port Docs file: " + err.message);
   }
 }
 
@@ -131,6 +504,12 @@ function toggleAddPortForm() {
     );
     if (match) sel.value = match.iso;
   }
+}
+
+function cancelAddPortForm() {
+  document.getElementById('newPortNameInput').value = '';
+  document.getElementById('newPortCodeInput').value = '';
+  document.getElementById('addCustomPortBox').style.display = 'none';
 }
 
 function saveCustomPort() {
@@ -165,7 +544,6 @@ function clearPortFilters() {
 
 function searchCountriesAndPorts() {
   if (typeof maritimeDB === 'undefined') return;
-
   const query = document.getElementById('unifiedSearchInput').value.trim().toLowerCase();
   const resultsBox = document.getElementById('unifiedResultsBox');
   const clearBtn = document.getElementById('clearUnifiedBtn');
@@ -179,14 +557,12 @@ function searchCountriesAndPorts() {
     const zdText = (c.zd || '').toLowerCase();
     const utcText = (c.utc || '').toLowerCase();
 
-    const countryOrZoneMatches =
-      query &&
-      (c.country.toLowerCase().includes(query) ||
-        c.iso.toLowerCase() === query ||
-        zdText.includes(query) ||
-        zdText.replace(/\s+/g, '').includes(compactQuery) ||
-        utcText.includes(query) ||
-        utcText.replace(/\s+/g, '').includes(compactQuery));
+    const countryOrZoneMatches = query && (c.country.toLowerCase().includes(query) ||
+                                 c.iso.toLowerCase() === query ||
+                                 zdText.includes(query) ||
+                                 zdText.replace(/\s+/g, '').includes(compactQuery) ||
+                                 utcText.includes(query) ||
+                                 utcText.replace(/\s+/g, '').includes(compactQuery));
 
     const cCustom = customPorts.filter(cp => cp.iso === c.iso);
     const allForCountry = [...cCustom, ...c.ports];
@@ -198,13 +574,7 @@ function searchCountriesAndPorts() {
         p.name.toLowerCase().includes(query) ||
         p.code.toLowerCase().includes(query)
       ) {
-        matchedPorts.push({
-          ...p,
-          country: c.country,
-          iso: c.iso,
-          zd: c.zd,
-          utc: c.utc
-        });
+        matchedPorts.push({ ...p, country: c.country, iso: c.iso, zd: c.zd, utc: c.utc });
       }
     });
   });
@@ -215,18 +585,19 @@ function searchCountriesAndPorts() {
   }
 
   const displayPorts = query ? matchedPorts : matchedPorts.slice(0, 8);
+
   resultsBox.innerHTML = displayPorts.map(p => `
     <div style="display:flex; justify-content:space-between; align-items:center; background:#0f172a; border:1px solid #334155; border-radius:6px; padding:7px 10px; margin-bottom:5px;">
       <div style="display:flex; align-items:center; gap:9px;">
-        ${typeof getFlagHTML === 'function' ? getFlagHTML(p.iso, 24) : ''}
+        ${typeof getFlagHTML === 'function' ? getFlagHTML(p.iso, 24, p.country) : ''}
         <div>
           <div style="font-weight:bold; color:#f8fafc; font-size:0.88rem;">${escapeHTML(p.name)}</div>
           <div style="font-size:0.72rem; color:#94a3b8;">${escapeHTML(p.country)} • ${escapeHTML(p.zd)} ${p.utc ? `(${escapeHTML(p.utc)})` : ''}</div>
         </div>
       </div>
       <div style="display:flex; align-items:center; gap:6px;">
-        <button type="button" onclick="openDocsForPort('${escapeHTML(p.name)}', '${escapeHTML(p.code)}')" title="View Port Docs"
-          style="width:auto; margin:0; background:#1e293b; border:1px solid #475569; color:#cbd5e1; font-size:0.72rem; padding:3px 7px; border-radius:6px; cursor:pointer;">
+        <button type="button" onclick="openDocsForPort('${escapeJSString(p.name)}', '${escapeJSString(p.code)}')" title="View Port Docs"
+                style="width:auto; margin:0; background:#1e293b; border:1px solid #475569; color:#cbd5e1; font-size:0.72rem; padding:3px 7px; border-radius:6px; cursor:pointer;">
           📄 Docs
         </button>
         <div style="background:#1e293b; border:1px solid #38bdf8; color:#38bdf8; font-family:monospace; font-weight:bold; font-size:0.85rem; padding:3px 8px; border-radius:6px;">
@@ -243,7 +614,6 @@ function searchCountriesAndPorts() {
 // ==========================================
 function openDocsForPort(portName, portCode) {
   switchPortsSubTab('docs');
-  // Ensure the add form is closed and list is visible when jumping from a port
   toggleAddPortDocForm(false);
   const docSearch = document.getElementById('docSearchInput');
   docSearch.value = portCode || portName;
@@ -269,7 +639,9 @@ function updateDocPortDropdown(selectedPortName = '') {
   if (!countrySel || !portSel) return;
 
   const iso = countrySel.value;
-  const countryObj = typeof maritimeDB !== 'undefined' ? maritimeDB.find(c => c.iso === iso) : null;
+  const countryObj = typeof maritimeDB !== 'undefined'
+    ? maritimeDB.find(c => c.iso === iso)
+    : null;
 
   const dbPorts = countryObj && Array.isArray(countryObj.ports) ? countryObj.ports : [];
   const userPorts = Array.isArray(customPorts) ? customPorts.filter(cp => cp.iso === iso) : [];
@@ -280,14 +652,14 @@ function updateDocPortDropdown(selectedPortName = '') {
     return;
   }
 
-  portSel.innerHTML =
-    `<option value="">-- Select Port (${combined.length}) --</option>` +
-    combined
-      .map(p => `<option value="${escapeHTML(p.name)}" data-code="${escapeHTML(p.code || '')}">${escapeHTML(p.name)} (${escapeHTML(p.code)})</option>`)
-      .join('');
+  portSel.innerHTML = `<option value="">-- Select Port (${combined.length}) --</option>` + combined
+    .map(p => `<option value="${escapeHTML(p.name)}" data-code="${escapeHTML(p.code || '')}">${escapeHTML(p.name)} (${escapeHTML(p.code)})</option>`)
+    .join('');
 
   if (selectedPortName) {
-    const exists = Array.from(portSel.options).some(opt => opt.value.toLowerCase() === selectedPortName.toLowerCase());
+    const exists = Array.from(portSel.options).some(
+      opt => opt.value.toLowerCase() === selectedPortName.toLowerCase()
+    );
     if (!exists) {
       const opt = document.createElement('option');
       opt.value = selectedPortName;
@@ -300,10 +672,8 @@ function updateDocPortDropdown(selectedPortName = '') {
 
 function jumpToAddMissingPort() {
   const selectedIso = document.getElementById('newDocCountrySelect').value;
-
   toggleAddPortDocForm(false);
   switchPortsSubTab('ports');
-
   const addPortBox = document.getElementById('addCustomPortBox');
   if (addPortBox && addPortBox.style.display === 'none') {
     toggleAddPortForm();
@@ -319,13 +689,11 @@ function jumpToAddMissingPort() {
 function renderEditingAttachments() {
   const box = document.getElementById('existingDocAttachmentsBox');
   if (!box) return;
-
   if (!editingKeptAttachments.length) {
     box.style.display = 'none';
     box.innerHTML = '';
     return;
   }
-
   box.style.display = 'block';
   box.innerHTML = `
     <div style="font-size:0.72rem; color:#94a3b8; margin-bottom:5px; font-weight:600;">Current Attachments (tap X to remove):</div>
@@ -363,7 +731,6 @@ function editCurrentPortDoc() {
   populateDocCountryDropdown();
   document.getElementById('newDocCountrySelect').value = targetDoc.iso;
   updateDocPortDropdown(targetDoc.portName);
-
   document.getElementById('newDocReqInput').value = targetDoc.requirements;
   document.getElementById('newDocFilesInput').value = '';
 
@@ -379,7 +746,7 @@ function toggleAddPortDocForm(forceState, isEditMode = false) {
   const listArea = document.getElementById('docSearchAndListContainer');
   const toggleBtn = document.getElementById('toggleAddDocBtn');
   const editBtn = document.getElementById('editSelectedDocBtn');
-
+  const downloadBtn = document.getElementById('downloadPortDocsBtn');
   const showForm = typeof forceState === 'boolean' ? forceState : box.style.display === 'none';
 
   if (!isEditMode || !showForm) {
@@ -395,6 +762,7 @@ function toggleAddPortDocForm(forceState, isEditMode = false) {
   box.style.display = showForm ? 'block' : 'none';
   if (listArea) listArea.style.display = showForm ? 'none' : 'block';
   if (editBtn) editBtn.style.display = showForm ? 'none' : 'inline-block';
+  if (downloadBtn) downloadBtn.style.display = showForm ? 'none' : 'inline-block';
 
   if (toggleBtn) {
     toggleBtn.textContent = showForm ? '✕ Cancel' : '+ Add Port Doc';
@@ -422,7 +790,6 @@ async function saveCustomPortDoc() {
 
   const countryObj = typeof maritimeDB !== 'undefined' ? maritimeDB.find(c => c.iso === iso) : null;
   const countryName = countryObj ? countryObj.country : iso;
-
   const selectedOption = portSel.options[portSel.selectedIndex];
   const autoCode = selectedOption ? (selectedOption.getAttribute('data-code') || '') : '';
 
@@ -434,6 +801,38 @@ async function saveCustomPortDoc() {
   }));
 
   const isUpdating = editingPortDocId !== null;
+
+  if (!isUpdating) {
+    const existingDoc = findMatchingPortDoc(portName, autoCode, iso);
+    if (existingDoc) {
+      const shouldReplace = confirm(
+        `Port "${existingDoc.portName}" already has saved Port Docs.\n\n` +
+        `• Click OK to REPLACE existing docs\n` +
+        `• Click Cancel to MERGE with existing docs`
+      );
+
+      const mergedEntry = {
+        ...existingDoc,
+        requirements: shouldReplace ? requirements : mergeRequirementLines(existingDoc.requirements, requirements),
+        attachments: shouldReplace ? newFiles : mergeAttachments(existingDoc.attachments, newFiles),
+        updatedAt: new Date().toLocaleDateString()
+      };
+
+      try {
+        await savePortDocToDB(mergedEntry);
+        const idx = customPortDocs.findIndex(d => d.id === existingDoc.id);
+        if (idx !== -1) customPortDocs[idx] = mergedEntry;
+        syncDocsFallbackToLocalStorage();
+        expandedPortDocId = existingDoc.id;
+        toggleAddPortDocForm(false);
+        searchPortDocs();
+      } catch (err) {
+        alert("Could not save port docs offline: " + err.message);
+      }
+      return;
+    }
+  }
+
   const entryId = isUpdating ? editingPortDocId : Date.now();
   const finalAttachments = isUpdating ? [...editingKeptAttachments, ...newFiles] : newFiles;
 
@@ -450,7 +849,6 @@ async function saveCustomPortDoc() {
 
   try {
     await savePortDocToDB(updatedEntry);
-
     if (isUpdating) {
       const idx = customPortDocs.findIndex(d => d.id === entryId);
       if (idx !== -1) {
@@ -462,13 +860,13 @@ async function saveCustomPortDoc() {
     } else {
       customPortDocs.unshift(updatedEntry);
     }
+    syncDocsFallbackToLocalStorage();
     toggleAddPortDocForm(false);
     searchPortDocs();
   } catch (err) {
     alert("Could not save port docs offline: " + err.message);
   }
 }
-
 
 function getMimeFromExtension(filename) {
   const ext = (filename.split('.').pop() || '').toLowerCase();
@@ -493,6 +891,7 @@ async function deletePortDoc(id) {
   if (!confirm("Delete this port document checklist and its attachments?")) return;
   await deletePortDocFromDB(id);
   customPortDocs = customPortDocs.filter(d => d.id !== id);
+  syncDocsFallbackToLocalStorage();
   searchPortDocs();
 }
 
@@ -510,16 +909,16 @@ function openAttachment(docId, attIndex) {
   if (!blobUrl) return alert("Attachment data not found.");
 
   const isInlineViewable = /^(application\/pdf|image\/|text\/)/.test(att.type || '');
-
-
   const link = document.createElement('a');
   link.href = blobUrl;
+
   if (isInlineViewable) {
     link.target = '_blank';
     link.rel = 'noopener';
   } else {
     link.download = att.name;
   }
+
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -532,8 +931,6 @@ function openAttachment(docId, attIndex) {
 let expandedPortDocId = null;
 
 function togglePortDocCard(docId) {
-  // Clicking the already-open port collapses it and shows all ports again;
-  // clicking a closed port expands it and hides all other ports.
   expandedPortDocId = (expandedPortDocId === docId) ? null : docId;
   searchPortDocs();
 }
@@ -546,7 +943,6 @@ function searchPortDocs() {
   if (clearBtn) clearBtn.style.display = query ? 'block' : 'none';
 
   let allDocs = [...customPortDocs];
-
   if (typeof maritimeDB !== 'undefined') {
     maritimeDB.forEach(c => {
       c.ports.forEach(p => {
@@ -574,12 +970,10 @@ function searchPortDocs() {
     d.requirements.toLowerCase().includes(query)
   );
 
-  // Reset expanded state if that port is no longer in the filtered results
   if (expandedPortDocId !== null && !matched.some(d => String(d.id) === String(expandedPortDocId))) {
     expandedPortDocId = null;
   }
 
-  // If a port is clicked/expanded, hide all other ports
   if (expandedPortDocId !== null) {
     matched = matched.filter(d => String(d.id) === String(expandedPortDocId));
   }
@@ -596,7 +990,7 @@ function searchPortDocs() {
 
   resultsBox.innerHTML = matched.map(d => {
     const isExpanded = String(d.id) === String(expandedPortDocId);
-    const idArg = typeof d.id === 'number' ? d.id : `'${escapeHTML(d.id)}'`;
+    const idArg = typeof d.id === 'number' ? d.id : `'${escapeJSString(d.id)}'`;
 
     const reqLines = d.requirements
       .split(/\r?\n/)
@@ -612,7 +1006,7 @@ function searchPortDocs() {
             const icon = isEmail ? '✉️' : '📎';
             return `
               <button type="button" onclick="event.stopPropagation(); openAttachment(${idArg}, ${idx})"
-                style="width:100%; margin:0; text-align:left; background:#1e293b; border:1px solid #475569; color:#38bdf8; font-size:0.76rem; padding:6px 10px; border-radius:6px; cursor:pointer;">
+                      style="width:100%; margin:0; text-align:left; background:#1e293b; border:1px solid #475569; color:#38bdf8; font-size:0.76rem; padding:6px 10px; border-radius:6px; cursor:pointer;">
                 ${icon} ${escapeHTML(att.name)}
               </button>
             `;
@@ -622,10 +1016,9 @@ function searchPortDocs() {
 
     return `
       <div style="background:#0f172a; border:1px solid ${isExpanded ? '#38bdf8' : '#334155'}; border-radius:8px; padding:10px 12px; margin-bottom:8px;">
-        <!-- CLICKABLE PORT HEADER (ALWAYS VISIBLE) -->
         <div onclick="togglePortDocCard(${idArg})" style="display:flex; justify-content:space-between; align-items:center; cursor:pointer;">
           <div style="display:flex; align-items:center; gap:8px;">
-            ${typeof getFlagHTML === 'function' ? getFlagHTML(d.iso, 24) : ''}
+            ${typeof getFlagHTML === 'function' ? getFlagHTML(d.iso, 24, d.country) : ''}
             <div>
               <div style="font-weight:bold; color:#f8fafc; font-size:0.92rem;">${escapeHTML(d.portName)}</div>
               <div style="font-size:0.72rem; color:#94a3b8;">
@@ -639,8 +1032,6 @@ function searchPortDocs() {
             ${!d.builtIn ? `<button type="button" onclick="event.stopPropagation(); deletePortDoc(${idArg})" class="delete-btn" style="padding:3px 6px; font-size:0.7rem; margin:0;">X</button>` : ''}
           </div>
         </div>
-
-        <!-- COLLAPSIBLE DETAILS (HIDDEN UNTIL PORT IS CLICKED) -->
         ${isExpanded ? `
           <div style="margin-top:10px; padding-top:8px; border-top:1px solid #1e293b;">
             <div style="font-size:0.74rem; color:#94a3b8; font-weight:600; margin-bottom:4px;">Required Documents:</div>
@@ -667,25 +1058,31 @@ document.addEventListener('DOMContentLoaded', async () => {
       <!-- SUB-TAB BAR -->
       <div style="display:flex; gap:6px; margin-bottom:10px;">
         <button type="button" id="subTabBtnPorts" onclick="switchPortsSubTab('ports')"
-          style="flex:1; margin:0; padding:8px; font-size:0.82rem; font-weight:700; border-radius:8px; background:#38bdf8; color:#0f172a; border:none; cursor:pointer;">
+                style="flex:1; margin:0; padding:8px; font-size:0.82rem; font-weight:700; border-radius:8px; background:#38bdf8; color:#0f172a; border:none; cursor:pointer;">
           ⚓ Ports &amp; UN/LOCODE
         </button>
         <button type="button" id="subTabBtnDocs" onclick="switchPortsSubTab('docs')"
-          style="flex:1; margin:0; padding:8px; font-size:0.82rem; font-weight:700; border-radius:8px; background:#1e293b; color:#94a3b8; border:none; cursor:pointer;">
+                style="flex:1; margin:0; padding:8px; font-size:0.82rem; font-weight:700; border-radius:8px; background:#1e293b; color:#94a3b8; border:none; cursor:pointer;">
           📋 Port Docs
         </button>
       </div>
 
       <!-- SUB-VIEW 1: PORTS & UN/LOCODE -->
       <div id="subViewPorts" class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-          <label for="unifiedSearchInput" style="margin:0; font-size:0.78rem; font-weight:700; color:#94a3b8; letter-spacing:0.4px;">
+        <div style="margin-bottom:8px;">
+          <label for="unifiedSearchInput" style="display:block; margin:0 0 6px 0; font-size:0.78rem; font-weight:700; color:#94a3b8; letter-spacing:0.4px;">
             SEARCH PORT, UN/LOCODE, COUNTRY OR ZD
           </label>
-          <button type="button" onclick="toggleAddPortForm()"
-            style="width:auto; margin:0; padding:4px 10px; font-size:0.75rem; background:#0d9488; white-space:nowrap;">
-            + Add Port
-          </button>
+          <div style="display:flex; justify-content:space-between; align-items:center; width:100%; gap:6px;">
+            <input type="file" id="importPortDocsInput" accept=".json" onchange="handleImportPortDocsFile(event)" style="display:none;">
+            <button type="button" onclick="triggerLoadPortDocs()" title="Load saved Port Docs backup file"
+                    style="width:auto; margin:0; padding:4px 9px; font-size:0.75rem; background:#334155; color:#f8fafc; white-space:nowrap;">
+              📂 Load Port Docs
+            </button>
+            <button type="button" onclick="toggleAddPortForm()" style="width:auto; margin:0 0 0 auto; padding:4px 10px; font-size:0.75rem; background:#0d9488; white-space:nowrap;">
+              + Add Port
+            </button>
+          </div>
         </div>
 
         <div id="addCustomPortBox" style="display:none; background:#0f172a; border:1px solid #334155; border-radius:8px; padding:10px; margin-bottom:10px;">
@@ -696,16 +1093,20 @@ document.addEventListener('DOMContentLoaded', async () => {
               <input type="text" id="newPortNameInput" aria-label="Port Name" placeholder="Port Name (e.g., Batangas)" style="margin-bottom:0; padding:8px; font-size:0.85rem;">
             </div>
             <div style="flex:1;">
-              <input type="text" id="newPortCodeInput" aria-label="UN/LOCODE" maxlength="5" placeholder="UN Code (PHBTG)" oninput="this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, '')" style="margin-bottom:0; padding:8px; font-size:0.85rem;">
+              <input type="text" id="newPortCodeInput" aria-label="UN/LOCODE" maxlength="5" placeholder="UN Code (PHBTG)"
+                     oninput="this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, '')"
+                     style="margin-bottom:0; padding:8px; font-size:0.85rem;">
             </div>
           </div>
-          <button type="button" onclick="saveCustomPort()" style="margin-bottom:0; padding:8px; font-size:0.85rem;">💾 Save Port</button>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button type="button" onclick="saveCustomPort()" style="flex:1; margin-bottom:0; padding:8px; font-size:0.85rem;">💾 Save Port</button>
+            <button type="button" onclick="cancelAddPortForm()" style="width:auto; margin-bottom:0; padding:8px 12px; font-size:0.85rem; background:#475569; color:#f8fafc;">Cancel</button>
+          </div>
         </div>
 
         <div style="position:relative; margin-bottom:8px;">
           <input type="text" id="unifiedSearchInput" placeholder="e.g., Rotterdam, NLRTM, Philippines, ZD -1, 4.5..." oninput="searchCountriesAndPorts()" style="margin-bottom:0; padding-right:52px;">
-          <button type="button" id="clearUnifiedBtn" onclick="clearPortFilters()"
-            style="display:none; position:absolute; right:6px; top:50%; transform:translateY(-50%); width:auto; margin:0; padding:3px 8px; font-size:0.7rem; background:#334155;">
+          <button type="button" id="clearUnifiedBtn" onclick="clearPortFilters()" style="display:none; position:absolute; right:6px; top:50%; transform:translateY(-50%); width:auto; margin:0; padding:3px 8px; font-size:0.7rem; background:#334155;">
             Clear
           </button>
         </div>
@@ -713,25 +1114,31 @@ document.addEventListener('DOMContentLoaded', async () => {
         <div id="unifiedResultsBox"></div>
       </div>
 
-            <!-- SUB-VIEW 2: PORT DOCS -->
+      <!-- SUB-VIEW 2: PORT DOCS -->
       <div id="subViewDocs" class="card" style="display:none;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:6px;">
-          <label for="docSearchInput" style="margin:0; font-size:0.78rem; font-weight:700; color:#94a3b8; letter-spacing:0.4px;">
+        <div style="margin-bottom:8px;">
+          <label for="docSearchInput" style="display:block; margin:0 0 6px 0; font-size:0.78rem; font-weight:700; color:#94a3b8; letter-spacing:0.4px;">
             SEARCH PORT DOCS &amp; CLEARANCE
           </label>
-          <div style="display:flex; align-items:center; gap:5px;">
-            <button type="button" id="editSelectedDocBtn" onclick="editCurrentPortDoc()"
-              style="width:auto; margin:0; padding:4px 9px; font-size:0.75rem; background:#334155; color:#f8fafc; white-space:nowrap;">
-              ✏️ Edit
+          <div style="display:flex; justify-content:space-between; align-items:center; width:100%; gap:6px;">
+            <button type="button" id="downloadPortDocsBtn" onclick="exportPortDocsBackup()" title="Download all saved Port Docs for transfer"
+                    style="width:auto; margin:0; padding:4px 9px; font-size:0.75rem; background:#0284c7; color:#f8fafc; white-space:nowrap;">
+              ⬇️ Download
             </button>
-            <button type="button" id="toggleAddDocBtn" onclick="toggleAddPortDocForm()"
-              style="width:auto; margin:0; padding:4px 10px; font-size:0.75rem; background:#0d9488; white-space:nowrap;">
-              + Add Port Doc
-            </button>
+            <div style="display:flex; align-items:center; gap:5px; margin-left:auto;">
+              <button type="button" id="editSelectedDocBtn" onclick="editCurrentPortDoc()"
+                      style="width:auto; margin:0; padding:4px 9px; font-size:0.75rem; background:#334155; color:#f8fafc; white-space:nowrap;">
+                ✏️ Edit
+              </button>
+              <button type="button" id="toggleAddDocBtn" onclick="toggleAddPortDocForm()"
+                      style="width:auto; margin:0; padding:4px 10px; font-size:0.75rem; background:#0d9488; white-space:nowrap;">
+                + Add Port Doc
+              </button>
+            </div>
           </div>
         </div>
 
-               <div id="addPortDocBox" style="display:none; background:#0f172a; border:1px solid #334155; border-radius:8px; padding:10px; margin-bottom:10px;">
+        <div id="addPortDocBox" style="display:none; background:#0f172a; border:1px solid #334155; border-radius:8px; padding:10px; margin-bottom:10px;">
           <div id="docFormTitle" style="color:#38bdf8; font-weight:600; font-size:0.85rem; margin-bottom:6px;">Add Port Clearance &amp; Docs</div>
           <div class="row-2" style="gap:6px; margin-bottom:4px;">
             <div style="flex:1;">
@@ -741,38 +1148,37 @@ document.addEventListener('DOMContentLoaded', async () => {
               <select id="newDocPortSelect" aria-label="Select Port" style="margin-bottom:0; padding:8px; font-size:0.85rem;"></select>
             </div>
           </div>
-
-          <!-- HELPER PROMPT IF PORT IS NOT LISTED -->
           <div style="font-size:0.72rem; color:#94a3b8; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
             <span>Port not listed?</span>
             <button type="button" onclick="jumpToAddMissingPort()"
-              style="width:auto; margin:0; padding:0; background:transparent; border:none; color:#38bdf8; font-size:0.72rem; font-weight:600; text-decoration:underline; cursor:pointer;">
+                    style="width:auto; margin:0; padding:0; background:transparent; border:none; color:#38bdf8; font-size:0.72rem; font-weight:600; text-decoration:underline; cursor:pointer;">
               + Add it in Ports &amp; UN/LOCODE tab
             </button>
           </div>
+          <textarea id="newDocReqInput" rows="4" aria-label="Required Documents" placeholder="Enter required documents (one per line)
+e.g.
+Crew List (FAL Form 5)
+Maritime Declaration of Health
+Last 10 Ports of Call
+Ship's Stores Declaration" style="width:100%; box-sizing:border-box; margin-bottom:6px; padding:8px; font-size:0.85rem; background:#1e293b; color:#f8fafc; border:1px solid #334155; border-radius:6px; font-family:inherit;"></textarea>
 
-          <textarea id="newDocReqInput" rows="4" aria-label="Required Documents" placeholder="Enter required documents (one per line)&#10;e.g.&#10;Crew List (FAL Form 5)&#10;Maritime Declaration of Health&#10;Last 10 Ports of Call&#10;Ship's Stores Declaration" style="width:100%; box-sizing:border-box; margin-bottom:6px; padding:8px; font-size:0.85rem; background:#1e293b; color:#f8fafc; border:1px solid #334155; border-radius:6px; font-family:inherit;"></textarea>
-
-          <!-- EXISTING ATTACHMENTS LIST WHEN EDITING -->
           <div id="existingDocAttachmentsBox" style="display:none; margin-bottom:8px; padding:6px 8px; background:#1e293b; border:1px solid #334155; border-radius:6px;"></div>
 
           <div style="margin-bottom:8px;">
             <label for="newDocFilesInput" style="display:block; font-size:0.75rem; color:#94a3b8; margin-bottom:4px;">
               📎 Attach Forms / Outlook Emails (PDF, Outlook .msg/.eml, Word, Excel, Image)
             </label>
-            <input type="file" id="newDocFilesInput" multiple accept=".pdf,.msg,.eml,.oft,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.txt" style="margin-bottom:0; padding:6px; font-size:0.8rem;">
+            <input type="file" id="newDocFilesInput" multiple accept=".pdf,.msg,.eml,.oft,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.txt"
+                   style="margin-bottom:0; padding:6px; font-size:0.8rem;">
           </div>
+
           <button type="button" id="saveDocSubmitBtn" onclick="saveCustomPortDoc()" style="margin-bottom:0; padding:8px; font-size:0.85rem;">💾 Save Port Docs</button>
         </div>
-
-
-
 
         <div id="docSearchAndListContainer">
           <div style="position:relative; margin-bottom:8px;">
             <input type="text" id="docSearchInput" placeholder="e.g., Rotterdam, SGSIN, Crew List, Health..." oninput="searchPortDocs()" style="margin-bottom:0; padding-right:52px;">
-            <button type="button" id="clearDocBtn" onclick="clearDocFilters()"
-              style="display:none; position:absolute; right:6px; top:50%; transform:translateY(-50%); width:auto; margin:0; padding:3px 8px; font-size:0.7rem; background:#334155;">
+            <button type="button" id="clearDocBtn" onclick="clearDocFilters()" style="display:none; position:absolute; right:6px; top:50%; transform:translateY(-50%); width:auto; margin:0; padding:3px 8px; font-size:0.7rem; background:#334155;">
               Clear
             </button>
           </div>
@@ -786,5 +1192,3 @@ document.addEventListener('DOMContentLoaded', async () => {
     searchPortDocs();
   }
 });
-
-
